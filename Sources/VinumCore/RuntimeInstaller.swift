@@ -9,6 +9,10 @@ public struct RuntimeCatalogEntry: Identifiable, Sendable {
         /// A Sikarugir/Wineskin engine (`wswine.bundle/`). It ships without its support dylibs and
         /// loads them from `@loader_path/../../`, so they are copied in from the `requires` runtime.
         case wineskinEngine
+        /// The archive is a set of Wine builtin DLLs (e.g. DXMT's `x86_64-unix/`, `x86_64-windows/`,
+        /// `i386-windows/`). The `requires` runtime is cloned (APFS clone, no extra disk space)
+        /// and the archive's files are laid over its `lib/wine/`.
+        case builtinOverlay
     }
 
     /// The runtime folder name under Runtimes/, which is also what bottles store.
@@ -48,6 +52,16 @@ public enum RuntimeCatalog {
             size: 172_348_356,
             layout: .wineskinEngine,
             requires: "11.21-staging"),
+        RuntimeCatalogEntry(
+            id: "crossover-24.0.7-dxmt",
+            title: "CrossOver Wine 24.0.7 + DXMT 0.80",
+            shortTitle: "CrossOver 24 + DXMT",
+            summary: "CrossOver Wine with DXMT, which runs Direct3D 10 and 11 games (32- and 64-bit) straight on Metal. Used by the DXMT graphics option.",
+            url: URL(string: "https://github.com/3Shain/dxmt/releases/download/v0.80/dxmt-v0.80-builtin.tar.gz")!,
+            sha256: "8f260e36b5739e68f3bad613381441385c4dc7b85b78ba8de653d5a6a264529d",
+            size: 18_681_669,
+            layout: .builtinOverlay,
+            requires: "crossover-24.0.7-oss"),
     ]
 
     public static func entry(id: String) -> RuntimeCatalogEntry? {
@@ -116,11 +130,16 @@ public struct RuntimeInstaller {
         // runtime never shows up in the runtime list.
         let staging = folder.appendingPathComponent("extract", isDirectory: true)
         try? fm.removeItem(at: staging)
-        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-        try Self.runTar(archive: archive, into: staging)
-
-        if entry.layout == .wineskinEngine {
+        switch entry.layout {
+        case .selfContained:
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.runTar(archive: archive, into: staging)
+        case .wineskinEngine:
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.runTar(archive: archive, into: staging)
             try addSupportLibraries(to: staging, from: entry.requires)
+        case .builtinOverlay:
+            try overlayBuiltins(from: archive, onto: entry.requires, staging: staging, work: folder)
         }
 
         try fm.createDirectory(at: runtimes.root, withIntermediateDirectories: true)
@@ -160,10 +179,59 @@ public struct RuntimeInstaller {
         }
     }
 
+    /// Clones the base runtime into `staging`, then copies the archive's builtin DLL folders
+    /// (`x86_64-unix`, `x86_64-windows`, `i386-windows`) over the clone's `lib/wine/`.
+    private func overlayBuiltins(from archive: URL, onto base: String?, staging: URL, work: URL) throws {
+        let fm = FileManager.default
+        guard let base, fm.fileExists(atPath: runtimes.root.appendingPathComponent(base).path) else {
+            throw VinumError.installFailed("the overlay needs runtime '\(base ?? "?")' installed first")
+        }
+        // `cp -c` makes an APFS clone: the copy shares disk blocks with the base until changed.
+        let clone = Process()
+        clone.executableURL = URL(fileURLWithPath: "/bin/cp")
+        clone.arguments = ["-cR", runtimes.root.appendingPathComponent(base).path, staging.path]
+        try clone.run()
+        clone.waitUntilExit()
+        guard clone.terminationStatus == 0 else {
+            throw VinumError.installFailed("could not copy runtime '\(base)'")
+        }
+
+        let unpacked = work.appendingPathComponent("overlay", isDirectory: true)
+        try? fm.removeItem(at: unpacked)
+        try fm.createDirectory(at: unpacked, withIntermediateDirectories: true)
+        try Self.runTar(archive: archive, into: unpacked)
+        // The archive has one top folder (e.g. v0.80/) holding the DLL folders.
+        guard let enumerator = fm.enumerator(at: unpacked, includingPropertiesForKeys: nil),
+              let source = (enumerator.allObjects as? [URL])?
+                .first(where: { $0.lastPathComponent == "x86_64-windows" })?
+                .deletingLastPathComponent() else {
+            throw VinumError.installFailed("archive has no x86_64-windows folder")
+        }
+
+        // Find the clone's lib/wine through its Wine binary, whatever the runtime layout.
+        let scratch = RuntimeManager(root: staging.deletingLastPathComponent())
+        guard let wine = scratch.wineBinary(inRuntime: staging.lastPathComponent) else {
+            throw VinumError.installFailed("copied runtime has no Wine binary")
+        }
+        let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("lib/wine", isDirectory: true)
+        for sub in ["x86_64-unix", "x86_64-windows", "i386-windows"] {
+            let from = source.appendingPathComponent(sub, isDirectory: true)
+            guard fm.fileExists(atPath: from.path) else { continue }
+            let to = wineLib.appendingPathComponent(sub, isDirectory: true)
+            for name in try fm.contentsOfDirectory(atPath: from.path) {
+                let target = to.appendingPathComponent(name)
+                try? fm.removeItem(at: target)
+                try fm.copyItem(at: from.appendingPathComponent(name), to: target)
+            }
+        }
+        try? fm.removeItem(at: unpacked)
+    }
+
     private static func runTar(archive: URL, into folder: URL) throws {
         let tar = Process()
         tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        tar.arguments = ["-xJf", archive.path, "-C", folder.path]
+        tar.arguments = ["-xf", archive.path, "-C", folder.path]
         let errors = Pipe()
         tar.standardError = errors
         try tar.run()

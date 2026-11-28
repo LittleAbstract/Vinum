@@ -63,6 +63,19 @@ public struct RuntimeManager {
     /// The Wine binary for a bottle. A runtime the bottle names wins; otherwise the backend decides
     /// (D3DMetal uses GPTK, everything else uses the default runtime).
     public func wineBinary(for bottle: Bottle) throws -> URL {
+        if bottle.backend == .dxmt {
+            // DXMT replaces Wine's builtin D3D DLLs, so it needs a runtime that has it built in.
+            let name = bottle.runtime ?? Self.dxmtRuntimeID
+            guard let url = binary(inRuntime: name) else {
+                throw VinumError.runtimeMissing(
+                    "DXMT needs the \"CrossOver Wine 24 + DXMT\" runtime. Install it from Wine runtimes, or run: vinum install-runtime \(Self.dxmtRuntimeID)")
+            }
+            guard hasDXMT(runtime: name) else {
+                throw VinumError.runtimeMissing(
+                    "runtime '\(name)' does not include DXMT. Set this bottle's runtime back to default, or pick another backend.")
+            }
+            return url
+        }
         guard let name = bottle.runtime else { return try wineBinary(for: bottle.backend) }
         guard bottle.backend != .d3dMetal else {
             throw VinumError.runtimeMissing(
@@ -72,6 +85,17 @@ public struct RuntimeManager {
             throw VinumError.runtimeMissing("runtime '\(name)' has no Wine binary under \(root.path)")
         }
         return url
+    }
+
+    /// The runtime the DXMT backend uses when a bottle does not name one.
+    public static let dxmtRuntimeID = "crossover-24.0.7-dxmt"
+
+    /// True when the runtime has DXMT built in (its `winemetal.so` Unix library is present).
+    public func hasDXMT(runtime name: String) -> Bool {
+        guard let wine = binary(inRuntime: name) else { return false }
+        let unixLib = wine.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("lib/wine/x86_64-unix/winemetal.so")
+        return FileManager.default.fileExists(atPath: unixLib.path)
     }
 
     /// The Wine binary to run for a backend. D3DMetal uses the GPTK runtime; DXVK and WineD3D use

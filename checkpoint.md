@@ -141,3 +141,18 @@ Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <n
   - Vagante → Dying Sun → Run logs to the right bottle and runtime
   - Stop all
   - a new bottle picks up the Settings defaults
+
+## DXMT backend (2026-11-28)
+
+- **New backend `Bottle.Backend.dxmt`, "DXMT (Metal)":** D3D10/11 (32- and 64-bit) translated straight to Metal by [DXMT](https://github.com/3Shain/dxmt) 0.80.
+  - **Result:** House of the Dying Sun runs on Direct3D 11 (`Dying Sun DXMT` bottle). The user says it runs nicely.
+- **Why it needs its own runtime:** the DXMT release is built as Wine *builtins*, so it can't be dropped into a prefix like DXVK. It needs a runtime whose `lib/wine` has it.
+  - Catalog entry `crossover-24.0.7-dxmt`, layout `.builtinOverlay`: an APFS clone (`cp -c`) of `crossover-24.0.7-oss` with DXMT's `x86_64-unix`/`x86_64-windows`/`i386-windows` files laid over it.
+  - Tested: the installer output is identical to the hand-made one.
+- **Runtime selection:** `RuntimeManager.wineBinary(for:)` sends DXMT bottles to `dxmtRuntimeID` unless one is pinned.
+  - A pinned runtime must have `winemetal.so` (`hasDXMT`). The DXMT runtime is never the default.
+  - Leaving DXMT drops a pinned DXMT runtime. Any backend switch that changes the Wine runtime re-runs prefix setup.
+  - Picking DXMT, or creating a DXMT bottle, without the runtime downloads it first and shows progress in the runtimes sheet.
+- Selftest covers DXMT runtime resolution.
+- DXVK 1.10.3 now lives in `Vinum/Graphics/dxvk-1.10.3`, and the app's DXVK folder setting points there.
+- DXMT v0.80 is MIT; later DXMT versions move to LGPL.

@@ -121,9 +121,15 @@ do {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return URL(fileURLWithPath: args[i + 1])
         }
+        let manager = RuntimeManager(root: RuntimeManager.defaultRoot)
         var candidate = bottle
         candidate.backend = backend
-        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: candidate)
+        // A DXMT runtime pinned for DXMT would keep DXMT active under any other backend.
+        if backend != .dxmt, let pinned = bottle.runtime, manager.hasDXMT(runtime: pinned) {
+            candidate.runtime = nil
+        }
+        let oldWine = try? manager.wineBinary(for: bottle)
+        let wine = try manager.wineBinary(for: candidate)
         let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("lib/wine", isDirectory: true)
         // D3DMetal DLLs default to the GPTK runtime's own copies, which match its Wine version.
@@ -131,9 +137,11 @@ do {
         try GraphicsBackendInstaller.apply(
             backend, to: bottle, dxvkRoot: option("--dxvk"),
             d3dMetalRoot: option("--d3dmetal") ?? d3dMetalDefault, wineLibRoot: wineLib)
-        bottle.backend = backend
-        try store.save(bottle)
+        try store.save(candidate)
         print("Backend set to \(backend.rawValue) for '\(bottle.name)'")
+        if oldWine != wine {
+            print("The Wine runtime changed; update the prefix with: vinum bottle init \"\(bottle.name)\"")
+        }
 
     case "logs" where args.count >= 2:
         // vinum logs <bottle> [lines]: shows the newest run log, last N lines (default 60).
@@ -176,6 +184,33 @@ do {
         let layered = launcher.environment(for: envBottle)
         check("bottle WINEDEBUG beats extra", layered["WINEDEBUG"] == "warn+all")
         check("extra WINEESYNC=0 beats bottle WINEESYNC=1", layered["WINEESYNC"] == "0")
+        // DXMT runtime resolution, against a fake Runtimes folder.
+        let fakeRoot = tmp.appendingPathComponent("Runtimes", isDirectory: true)
+        func fakeRuntime(_ name: String, dxmt: Bool) throws {
+            let bin = fakeRoot.appendingPathComponent("\(name)/bin", isDirectory: true)
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: bin.appendingPathComponent("wine").path,
+                                           contents: Data(), attributes: [.posixPermissions: 0o755])
+            if dxmt {
+                let unix = fakeRoot.appendingPathComponent("\(name)/lib/wine/x86_64-unix", isDirectory: true)
+                try FileManager.default.createDirectory(at: unix, withIntermediateDirectories: true)
+                FileManager.default.createFile(atPath: unix.appendingPathComponent("winemetal.so").path, contents: Data())
+            }
+        }
+        try fakeRuntime("11.21-staging", dxmt: false)
+        try fakeRuntime(RuntimeManager.dxmtRuntimeID, dxmt: true)
+        let fakes = RuntimeManager(root: fakeRoot)
+        var dx = made
+        dx.backend = .dxmt
+        check("dxmt bottle uses the DXMT runtime",
+              (try? fakes.wineBinary(for: dx))?.path.contains(RuntimeManager.dxmtRuntimeID) == true)
+        dx.runtime = "11.21-staging"
+        check("dxmt on a runtime without DXMT is refused", (try? fakes.wineBinary(for: dx)) == nil)
+        var plain = made
+        plain.backend = .dxvk
+        check("DXMT runtime never becomes the default",
+              (try? fakes.wineBinary(for: plain))?.path.contains("11.21-staging") == true)
+
         print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)
 

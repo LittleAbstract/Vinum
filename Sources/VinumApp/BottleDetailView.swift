@@ -242,6 +242,7 @@ extension Bottle.Backend {
         case .wined3d: return "WineD3D (OpenGL)"
         case .dxvk: return "DXVK (MoltenVK)"
         case .d3dMetal: return "D3DMetal (Game Porting Toolkit)"
+        case .dxmt: return "DXMT (Metal)"
         }
     }
 }

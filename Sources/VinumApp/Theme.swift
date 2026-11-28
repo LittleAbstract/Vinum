@@ -19,6 +19,7 @@ extension Bottle.Backend {
         case .wined3d: return Color(red: 0x4E / 255, green: 0x9C / 255, blue: 0x86 / 255)
         case .dxvk: return Color(red: 0xC2 / 255, green: 0x55 / 255, blue: 0x7A / 255)
         case .d3dMetal: return Color(red: 0xD4 / 255, green: 0xAE / 255, blue: 0x55 / 255)
+        case .dxmt: return Color(red: 0x6F / 255, green: 0x8F / 255, blue: 0xD8 / 255)
         }
     }
 
@@ -27,6 +28,7 @@ extension Bottle.Backend {
         case .wined3d: return "WineD3D"
         case .dxvk: return "DXVK"
         case .d3dMetal: return "D3DMetal"
+        case .dxmt: return "DXMT"
         }
     }
 }

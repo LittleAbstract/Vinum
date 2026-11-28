@@ -9,7 +9,8 @@ public enum GraphicsBackendInstaller {
     private static let d3dMetalCandidates = ["d3d11.dll", "d3d12.dll", "dxgi.dll", "d3d12core.dll"]
 
     /// Every DLL a translation backend may have placed in the prefix. Removed before any backend change.
-    private static let managedDLLs = ["d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll", "dxgi.dll"]
+    /// `winemetal.dll` is DXMT's bridge to Metal; it only exists in DXMT runtimes.
+    private static let managedDLLs = ["d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll", "dxgi.dll", "winemetal.dll"]
 
     /// Returns the DXVK DLL names present in both `x64/` and `x32/` under `dxvkRoot`.
     /// - Parameter dxvkRoot: The unpacked DXVK folder, containing `x64/` and `x32/`.
@@ -51,6 +52,10 @@ public enum GraphicsBackendInstaller {
         switch backend {
         case .wined3d:
             break
+        case .dxmt:
+            // DXMT is built as Wine builtins, so its DLLs are the DXMT runtime's own builtins.
+            // Restoring builtins from that runtime (below) installs it; nothing else to copy.
+            break
         case .dxvk:
             guard let dxvkRoot else {
                 throw VinumError.runtimeMissing("DXVK folder not set; choose a DXVK release folder containing x64/ and x32/.")
@@ -91,7 +96,7 @@ public enum GraphicsBackendInstaller {
         switch backend {
         case .dxvk: return "d3d8,d3d9,d3d10core,d3d11,dxgi=n,b"
         case .d3dMetal: return "d3d11,d3d12,d3d12core,dxgi=n,b"
-        case .wined3d: return ""
+        case .wined3d, .dxmt: return ""  // DXMT's DLLs are the runtime's builtins
         }
     }
 
@@ -101,7 +106,7 @@ public enum GraphicsBackendInstaller {
     /// - Parameter backend: The active backend.
     public static func environment(for backend: Bottle.Backend) -> [String: String] {
         switch backend {
-        case .dxvk, .d3dMetal, .wined3d:
+        case .dxvk, .d3dMetal, .wined3d, .dxmt:
             return [:]
         }
     }

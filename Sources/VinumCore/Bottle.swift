@@ -6,6 +6,7 @@ public struct Bottle: Codable, Equatable, Identifiable {
         case wined3d      // Wine's built-in OpenGL-based D3D (desktop apps, fallback)
         case dxvk         // DXVK over MoltenVK (D3D9/10/11)
         case d3dMetal     // Apple Game Porting Toolkit D3DMetal (D3D11/12)
+        case dxmt         // DXMT: D3D10/11 straight to Metal, 32- and 64-bit (needs a DXMT runtime)
     }
 
     public var id: UUID

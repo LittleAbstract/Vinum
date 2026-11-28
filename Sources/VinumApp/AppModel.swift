@@ -99,7 +99,7 @@ final class AppModel: ObservableObject {
             var bottle = try store.create(
                 name: trimmed, windowsVersion: settings?.defaultWindowsVersion ?? "win10", backend: backend)
             // The default runtime from Settings, if it is installed. D3DMetal always uses GPTK's Wine.
-            if let runtimeID = settings?.defaultRuntime, backend != .d3dMetal,
+            if let runtimeID = settings?.defaultRuntime, backend == .wined3d || backend == .dxvk,
                installedRuntimes.contains(runtimeID) {
                 bottle.runtime = runtimeID
                 try store.save(bottle)
@@ -108,6 +108,15 @@ final class AppModel: ObservableObject {
             selectedID = bottle.id
             if let wine = try? runtime.wineBinary(for: bottle) {
                 initializePrefix(bottle, wine: wine)
+            } else if backend == .dxmt {
+                // Fetch the DXMT runtime, then set the prefix up on it.
+                let id = bottle.id
+                installDXMTRuntime {
+                    if let fresh = self.bottles.first(where: { $0.id == id }),
+                       let wine = try? self.runtime.wineBinary(for: fresh) {
+                        self.initializePrefix(fresh, wine: wine)
+                    }
+                }
             }
             return bottle
         } catch {
@@ -233,6 +242,7 @@ final class AppModel: ObservableObject {
         }
         if let id = bottle.runtime { return title(id) }
         if bottle.backend == .d3dMetal { return short ? "GPTK" : "Game Porting Toolkit Wine" }
+        if bottle.backend == .dxmt { return title(RuntimeManager.dxmtRuntimeID) }
         guard let wine = try? runtime.activeWineBinary(),
               let id = installedRuntimes.first(where: { wine.path.contains("/Runtimes/\($0)/") }) else {
             return "No runtime installed"
@@ -282,7 +292,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Downloads, verifies and installs a catalog runtime (and its requirement) in the background.
-    func installRuntime(_ entry: RuntimeCatalogEntry) {
+    func installRuntime(_ entry: RuntimeCatalogEntry, then completion: (() -> Void)? = nil) {
         guard !isInstallingRuntime else { return }
         runtimeInstallStage = .downloading(entry.id, fraction: nil)
         let installer = RuntimeInstaller(runtimes: runtime)
@@ -299,7 +309,15 @@ final class AppModel: ObservableObject {
             runtimeInstallStage = nil
             runtimesVersion += 1
             refresh()
+            if installer.isInstalled(entry) { completion?() }
         }
+    }
+
+    /// Installs the DXMT runtime (and what it needs), showing progress in the runtimes sheet.
+    private func installDXMTRuntime(then completion: @escaping () -> Void) {
+        guard let entry = RuntimeCatalog.entry(id: RuntimeManager.dxmtRuntimeID) else { return }
+        showingRuntimes = true
+        installRuntime(entry, then: completion)
     }
 
     /// Pins a bottle to a runtime (nil = default rule), saves it, and re-runs prefix setup,
@@ -319,11 +337,27 @@ final class AppModel: ObservableObject {
 
     /// Switches a bottle's graphics backend: copies the DLLs into the prefix and saves the choice.
     func setBackend(_ backend: Bottle.Backend, for bottle: Bottle) {
+        // DXMT needs its own runtime. If it is missing, download it first, then switch.
+        if backend == .dxmt, bottle.runtime == nil,
+           runtime.wineBinary(inRuntime: RuntimeManager.dxmtRuntimeID) == nil {
+            let id = bottle.id
+            installDXMTRuntime {
+                if let fresh = self.bottles.first(where: { $0.id == id }) {
+                    self.setBackend(.dxmt, for: fresh)
+                }
+            }
+            return
+        }
         do {
             // The runtime this bottle will use with the new backend provides the builtin DLLs
             // the installer restores.
             var candidate = bottle
             candidate.backend = backend
+            // A DXMT runtime pinned for DXMT would keep DXMT active under any other backend.
+            if backend != .dxmt, let pinned = bottle.runtime, runtime.hasDXMT(runtime: pinned) {
+                candidate.runtime = nil
+            }
+            let oldWine = try? runtime.wineBinary(for: bottle)
             let wine = try runtime.wineBinary(for: candidate)
             let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("lib/wine", isDirectory: true)
@@ -335,10 +369,13 @@ final class AppModel: ObservableObject {
                 d3dMetalRoot: gptkDefault,
                 wineLibRoot: wineLib
             )
-            var updated = bottle
-            updated.backend = backend
+            let updated = candidate
             try store.save(updated)
             reloadBottles()
+            // A different Wine underneath (e.g. GPTK or the DXMT runtime) needs the prefix updated.
+            if oldWine != wine {
+                initializePrefix(updated, wine: wine)
+            }
         } catch {
             errorMessage = Self.message(for: error)
         }

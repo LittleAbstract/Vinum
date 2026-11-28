@@ -21,6 +21,7 @@ for px in 16 32 128 256 512; do
     sips -z $((px * 2)) $((px * 2)) Resources/AppIcon-1024.png --out "$ICONSET/icon_${px}x${px}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
+cp LICENSE "$CONTENTS/Resources/LICENSE"
 
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

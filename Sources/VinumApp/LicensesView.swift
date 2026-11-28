@@ -18,6 +18,19 @@ enum Acknowledgements {
     static let lgpl21 = URL(string: "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html")!
     static let apache2 = URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!
 
+    /// Vinum's own license. Keep in sync with the LICENSE file at the repository root.
+    static let vinumCopyright = "Copyright (c) 2026 The Vinum authors"
+
+    static let vinum = Acknowledgement(
+        id: "vinum",
+        name: "Vinum",
+        role: "This app: bottles, runtimes and graphics setup for running Windows programs on a Mac.",
+        license: "MIT",
+        delivery: "You may use, copy, change and share Vinum, including in other projects, as long as this notice comes with it.",
+        copyright: vinumCopyright,
+        links: [],
+        fullText: mit(copyright: vinumCopyright))
+
     static let all: [Acknowledgement] = [
         Acknowledgement(
             id: "wine",
@@ -150,10 +163,16 @@ struct LicensesView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Licenses")
                         .font(.system(size: 26, weight: .semibold, design: .serif))
-                    Text("Vinum runs Windows programs with the open-source projects below. It downloads them from their official releases and does not change their code. Each one stays under its own license.")
+                    Text("Vinum is open source under the MIT license. It runs Windows programs with the open-source projects below. It downloads them from their official releases and does not change their code. Each one stays under its own license.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                AcknowledgementCard(item: Acknowledgements.vinum)
+
+                Text("Built with")
+                    .font(.system(size: 18, weight: .semibold, design: .serif))
+                    .padding(.top, 6)
 
                 ForEach(Acknowledgements.all) { item in
                     AcknowledgementCard(item: item)

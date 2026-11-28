@@ -162,4 +162,4 @@ Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <n
 - Vinum › Licenses… (and Settings › General › About) opens `LicensesView`.
 - It covers Wine, CrossOver Wine, DXMT, DXVK, MoltenVK, the runtime support libraries and GPTK, giving for each: its role, license, how it reaches the Mac, copyright, and links.
 - The MIT (DXMT) and zlib (DXVK) texts are embedded, copied from their repos at the release tags. LGPL and Apache are linked.
-- Vinum itself has no LICENSE yet.
+- Vinum itself is MIT (`LICENSE`, "Copyright (c) 2026 The Vinum authors"). It is shown first on the Licenses page and copied into the app bundle.

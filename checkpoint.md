@@ -1,165 +1,141 @@
 # Vinum checkpoint
 
-Date: 2026-11-27. Project: `~/Projects/Vinum` (not a git repo yet).
+Last updated: 2026-11-28. Project: `~/Projects/Vinum` (git, latest commit `9466e7f`). License: MIT ("The Vinum authors").
 
-Vinum is a Swift front-end around Wine for running Windows `.exe` files on Apple Silicon. Plan: `~/.claude/plans/okay-idea-is-to-glowing-crane.md`.
+Vinum is a Swift/SwiftUI front-end around Wine for running Windows programs (games and desktop apps) on Apple Silicon Macs. Each program lives in a *bottle* (a Wine prefix plus settings) that picks a Wine *runtime* and a *graphics backend*.
+
+## Status at a glance
+
+- **Works:** the app, CLI, bottles, per-bottle runtimes, runtime downloads, four graphics backends, run logs and the log viewer, Settings with light/dark, and the Licenses page.
+- **Games confirmed by the user on screen:**
+  - Vagante (32-bit, WineD3D).
+  - House of the Dying Sun (32-bit Unity 5.4):
+    - CrossOver Wine + WineD3D: playable.
+    - DXMT on Direct3D 11: "runs nice".
+- **Desktop apps:**
+  - Notepad++ 8.9.9.1 and 7-Zip 26.06 install silently and run in the `Apps` bottle.
+  - Notepad++ has a cosmetic Wine glitch: its menu bar wraps, and its MDI buttons show as □.
+- **D3D11 test sample:** renders on DXVK (blue clear confirmed by the user) and on D3DMetal.
 
 ## Environment
 
-- Mac: Apple Silicon (arm64), macOS 27.2, Swift 6.4, Command Line Tools only (no full Xcode, so no XCTest and no `xcodebuild`).
-- Rosetta 2: installed (user did this).
-- Wine: Gcenx `wine-staging-11.21` at `~/Library/Application Support/Vinum/Runtimes/11.21-staging/Wine Staging.app/Contents/Resources/wine/bin/wine`. Runs under Rosetta and reports `wine-11.21 (Staging)`.
-- Test bottle: `~/Library/Application Support/Vinum/Bottles/test`, prefix initialized with `wineboot`, backend currently `dxvk`.
-- DXVK-macOS 1.10.3 repack (2023) extracted under the scratchpad at `<scratchpad>/dxvk/`. The scratchpad can be cleared, so re-download if it's gone: `gh release download v1.10.3-20230507-repack -R Gcenx/DXVK-macOS`.
-- mingw-w64 installed via Homebrew at `/opt/homebrew/bin` (needs `PATH` set in new shells).
+- Apple Silicon M3, macOS 27.2.
+- Swift 6.4 from the Command Line Tools. Xcode 27.2 is installed, but the build uses SwiftPM.
+- Rosetta 2 is installed. Every Wine process runs as `arch -x86_64 <wine>`.
+- mingw-w64 (Homebrew, `/opt/homebrew/bin`) builds `samples/d3d11-clear`.
+- MacPorts 2.12.7 is installed in `/opt/local`. The user is keeping it for later. The `/opt/macports-wine` overlay is still registered unless the user removed it.
+- Game Porting Toolkit 3.0 (Wine 7.7) comes from the cask `gcenx/wine/game-porting-toolkit` and lives at `/Applications/Game Porting Toolkit.app`.
 
-## Layout
+## Data on disk (`~/Library/Application Support/Vinum/`)
+
+| Folder | Contents |
+|---|---|
+| `Runtimes/11.21-staging` | Gcenx Wine Staging 11.21. Default runtime. |
+| `Runtimes/crossover-24.0.7-oss` | Open-source CrossOver Wine 24.0.7 (Wine 9.0, Sikarugir engine) with support dylibs copied in. |
+| `Runtimes/crossover-24.0.7-dxmt` | APFS clone of the above, with DXMT 0.80 builtins laid over it. |
+| `Graphics/dxvk-1.10.3` | DXVK-macOS 1.10.3 (`x64/`, `x32/`). The app's DXVK folder setting points here. |
+| `Downloads/` | Cached runtime archives and the Notepad++/7-Zip installers (`installers/`). |
+| `Bottles/<name>/` | `vinum.json`, `prefix/` and `logs/` for each bottle. |
+
+**Bottles:**
+
+| Bottle | Backend | Runtime | Notes |
+|---|---|---|---|
+| Apps | WineD3D | default | Notepad++, 7-Zip |
+| Dying Sun DXMT | DXMT | default (the DXMT runtime) | Best for House of the Dying Sun |
+| Dying Sun OSS | WineD3D | crossover-24.0.7-oss | Also works (D3D9 over OpenGL) |
+| House of the Dying Sun | DXVK | default | Crashes. This is the original failed bottle. |
+| Vagante | WineD3D | default | Works |
+| gptk | D3DMetal | default (GPTK) | D3D11 sample |
+| test | DXVK | default | D3D11 sample |
+
+## Code layout
 
 ```
-Package.swift                  SwiftPM: VinumCore (lib), vinum (CLI), VinumApp (SwiftUI)
+Package.swift                      VinumCore (lib), vinum (CLI), VinumApp (SwiftUI). No test target.
 Sources/VinumCore/
-  Bottle.swift                 Bottle model, BottleStore (create/save/load/list/delete)
-  RosettaCheck.swift           Rosetta detect/install, VinumError
-  RuntimeManager.swift         finds wine binary in Runtimes/, sha256Hex
-  WineLauncher.swift           env (WINEPREFIX, WINEDLLOVERRIDES), run/initializePrefix/shutdown
-  GraphicsBackend.swift        GraphicsBackendInstaller: apply(backend), dllOverrides, restoreBuiltins
-Sources/vinum/main.swift       CLI: doctor, selftest, bottle create, run, backend
-Sources/VinumApp/              SwiftUI: VinumApp, AppModel, ContentView, BottleDetailView, NewBottleSheet
-scripts/make-app.sh            builds build/Vinum.app (ad-hoc signed, .exe/.msi doc types)
-samples/d3d11-clear/           main.c + Makefile, D3D11 test program (builds with mingw)
+  Bottle.swift                     Bottle (+ optional runtime), Backend enum, BottleStore
+  RuntimeManager.swift             runtime discovery, per-bottle resolution, GPTK/DXMT rules
+  RuntimeInstaller.swift           RuntimeCatalog + installer (selfContained / wineskinEngine / builtinOverlay)
+  WineLauncher.swift               env + extraEnvironment, run (logs, onExit), wineboot, wineserver -k
+  GraphicsBackend.swift            backend DLL install/restore, DLL overrides
+  RecentPrograms.swift             RecentProgram + RunLog (parse run-log headers, exit status)
+  RosettaCheck.swift               Rosetta check/install, VinumError
+Sources/vinum/main.swift           CLI (see below) + selftest
+Sources/VinumApp/
+  VinumApp.swift                   scenes: main window, Settings, Licenses window, menu command
+  AppModel.swift                   app state, bottles, running processes, installs, log viewer
+  AppSettings.swift                Settings values (UserDefaults vinum.*)
+  ContentView.swift                split view, sidebar rows, empty state, banners, sheets
+  BottleDetailView.swift           wine-label header, recent programs, settings, files
+  SettingsView.swift               General / New bottles / Graphics & runtimes / Advanced
+  RuntimesSheet.swift              runtime download list (RuntimeList, RuntimeRows)
+  LogViewerSheet.swift             run list + live NSTextView log
+  LicensesView.swift               Vinum + third-party licenses
+  Theme.swift                      Palette, backend tints, BottleLabel
+scripts/make-app.sh                builds build/Vinum.app (icon, LICENSE, ad-hoc signed)
+scripts/make-icon.swift            draws Resources/AppIcon-1024.png (grape cluster)
+samples/d3d11-clear/               D3D11 test program
 ```
 
-## Done
+**CLI:**
+- `vinum doctor | selftest | runtimes | install-runtime <id>`
+- `vinum bottle create <name> | bottle init <bottle>`
+- `vinum runtime <bottle> <id|default>`
+- `vinum backend <bottle> <wined3d|dxvk|d3dMetal|dxmt> [--dxvk DIR]`
+- `vinum run <bottle> <exe> [args…]`
+- `vinum logs <bottle> [lines]`
 
-- **M1 (CLI smoke test):** `wineboot -u` succeeded in the test bottle. `vinum run` launched `notepad.exe` as a Wine process. The window itself was not visually confirmed.
-- **M2 (SwiftUI app):** `swift build` passes. `scripts/make-app.sh` builds `build/Vinum.app`, Info.plist lints, and the app launches and stays running. New bottles run `wineboot` in the background. Selftest passes.
-- **M3 (graphics backends), partly:**
-  - `vinum backend <bottle> dxvk|wined3d|d3dmetal [--dxvk DIR] [--d3dmetal DIR]` copies DLLs in and restores Wine builtins. Checksums confirmed for the switch back to WineD3D.
-  - WineLauncher now sets `WINEDLLOVERRIDES` from the backend, plus `mscoree,mshtml=`.
-  - With DXVK, `d3d11.dll` loads as `native`. The sample `d3d11-clear.exe` ran for 25 s without crashing.
-  - Fixed two bugs found in review: switching away from DXVK deleted Wine's builtins, and the backend overrides were never applied.
-  - The D3D11 sample now prints `D3D11 device created: NVIDIA GeForce 6800` and `frame loop started` under DXVK. The adapter name is probably DXVK's default, not a real GPU.
-  - `vinum run` launches exes directly with `wine <exe>`, not `start /unix`, so console output reaches the log.
-- **App backend control (2026-11-28):** the bottle detail view has a backend picker, DXVK and D3DMetal folder choosers (stored in UserDefaults), and a "setting up prefix" status line. `AppModel.setBackend` calls the same installer as the CLI.
-- **App file picker:** uses `UTType` instead of the deprecated `allowedFileTypes`.
+## Key design rules
 
-## Not verified
+- **Runtime choice:**
+  - A runtime the bottle names wins.
+  - Otherwise D3DMetal uses GPTK's Wine, and DXMT uses `crossover-24.0.7-dxmt`.
+  - Everything else uses the newest version-named runtime (folder name starts with a digit), so CrossOver runtimes never become the default by accident.
+- **DXMT:**
+  - It ships as Wine *builtins*, so it lives in its own runtime: a clone of CrossOver 24 with DXMT laid over it. A runtime counts as DXMT-capable if it has `lib/wine/x86_64-unix/winemetal.so`.
+  - Picking DXMT without that runtime downloads it first.
+  - Leaving DXMT drops a pinned DXMT runtime.
+- **Backend switches:** a switch restores the runtime's builtins, then copies the backend's DLLs. It re-runs `wineboot` if the Wine runtime changes.
+- **Environment precedence:** process env, then built-in defaults (`WINEDEBUG=err+all,fixme-all`, `WINEDLLOVERRIDES=mscoree,mshtml=` plus the backend overrides), then the Settings env, then the bottle env. One exception: turning sync off in Settings forces `WINEESYNC`/`WINEMSYNC=0`.
+- **Launch:** programs run as `wine <exe> [args]` from the exe's own folder. Each run writes `logs/<yyyyMMdd-HHmmss>-<exe>.log` with a header (bottle, backend, runtime, exe, args) and an `exited with status N` line at the end.
+- **Downloads:** every download is checked against the SHA-256 of its GitHub release before it is used. Runtimes are unpacked aside and moved into `Runtimes/` in one step.
+- **Toolchain constraint:** the Command Line Tools lack the SwiftUI macro plugin, so the code uses no `@State` or `@AppStorage`. State lives in `ObservableObject`s with `@Published`.
 
-- **Rendered output:** the sample's blue clear color is not confirmed. Screenshots failed (`could not create image from display`), so screen-recording permission is needed for the terminal.
-- **App click-through:** the app's backend picker and Run button have been built and launched, but not clicked through by hand.
-- **D3DMetal, now tested (2026-11-28):** the `gptk` test bottle runs `d3d11-clear.exe` on D3DMetal. Adapter name is `AMD Compatibility Mode`, and no MoltenVK appears in the log.
-  - Runtime: Gcenx `game-porting-toolkit` 3.0 cask, Wine 7.7 (GPTK 1.1), at `/Applications/Game Porting Toolkit.app/Contents/Resources/wine`. Installed with `brew trust gcenx/wine` and then `brew install --cask gcenx/wine/game-porting-toolkit`. The `--no-quarantine` flag is not supported by this Homebrew.
-  - Apple's evaluation DMG is mounted read-only at `scratchpad/gptk-mount`. Its D3DMetal files are at `redist/lib/external/D3DMetal.framework`. The GPTK runtime already has the same files.
-  - `RuntimeManager.wineBinary(for:)` picks the GPTK runtime for D3DMetal and the Gcenx runtime for everything else. Vinum's app and CLI use it.
-  - `GraphicsBackendInstaller` defaults the D3DMetal DLLs to the GPTK runtime's `lib/wine/x86_64-windows`.
-  - The CLI matches backend names exactly: `dxvk`, `wined3d`, and `d3dMetal` (camel case).
-- **D3D9 and DXGI:** the DXVK 1.10.3 repack ships no `dxgi.dll` or `d3d9.dll`, so Wine's builtin DXGI runs alongside DXVK. Check whether a newer DXVK-macOS build is needed.
+## Verification
 
-## Gaps and known issues
-
-- **DXVK is not bundled:** the user must choose a DXVK folder in the app. There is no download flow.
-- **App prefix-setup state:** shown in the detail view, but the Run button is not disabled while setup runs.
-- **App shows Rosetta install button:** untested.
-- **No `@State`:** the Command Line Tools lack the SwiftUI macro plugin, so view state lives in `AppModel` as `@Published` properties.
-- **`vinum run` error handling:** minimal.
-- **Editor diagnostic:** the IDE reports `No such module 'VinumCore'` in `AppModel.swift`. `swift build` passes, so this is probably stale indexing.
-- **Launch from `vinum run` vs. the app:** the app's Run button calls `WineLauncher.run` directly, so it gets the same env as the CLI. It has not been tested end to end.
-- **Not a git repo, nothing committed.**
-
-## Closed (2026-11-28)
-
-- D3D11 blue render: confirmed by the user on screen.
-- D3DMetal: tested on the `gptk` bottle (see above).
-- Git: repo initialized, two commits (`7540697`, `faf6380`).
-- Run button is disabled while a prefix is being set up.
-- CLI backend names are case-insensitive. `vinum run` checks that the exe exists first.
-- Evaluation DMG detached.
-
-## CrossOver runtimes (2026-11-28)
-
-Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <name|default>`, `vinum bottle init <bottle>`, plus the "Wine runtime" picker in the app). Only version-named folders (starting with a digit) can become the default runtime.
-
-- **`crossover-24.0.7-oss`, the working one:** Gcenx's open-source WineCX 24.0.7_7 (LGPL, Wine 9.0), from the `Sikarugir-App/Engines` release `WS12WineCX24.0.7_7.tar.xz` (sha256 `203f9e9f…5fd1c`).
-  - Layout: `wswine.bundle/{bin,lib}`. The engine's rpath is `@loader_path/../../`, so the x86_64 support dylibs (libinotify, freetype, MoltenVK, gnutls, …) were copied from the 11.21-staging runtime into `wswine.bundle/lib/`, and the runtime root has symlinks to them.
-  - The engine tarball is kept in `Vinum/Downloads/winecx-24.0.7_7/`.
-- **House of the Dying Sun** (Unity 5.4, 32-bit) **is playable** in the `Dying Sun OSS` bottle (WineD3D). The user confirmed it on screen. Unity falls back to D3D9 over OpenGL. It still crashes on every other runtime.
-- **Commercial CrossOver trial (removed):** we tried the MacPorts `CrossOver` port (licence Commercial). It gave a black screen, because its WineD3D sends D3D11 to Vulkan/MoltenVK and the Metal shader compile fails. Its runtime, its bottle and the overlay clone have been deleted.
-- **Runtime downloads:** `RuntimeInstaller` + `RuntimeCatalog` (`Sources/VinumCore/RuntimeInstaller.swift`).
-  - The app has a "Wine runtimes" toolbar button that opens a sheet with Install buttons. The CLI has `vinum install-runtime <name>`, and `vinum runtimes` lists the uninstalled ones.
-  - Each install downloads to `Vinum/Downloads/<id>/` with progress, checks the SHA-256 (GitHub release digest), unpacks with `tar`, then moves the result into `Runtimes/` in one step.
-  - For a Wineskin engine, it installs the required runtime first and copies its support dylibs into the engine.
-  - Tested: a fresh download install of `crossover-24.0.7-oss` is identical to the hand-made one. The Wine Staging entry has not been installed through the button yet.
-- Not done yet: try CrossOver's DXMT (32-bit D3D11 → Metal) as a backend.
-- The game captures the mouse. Cmd-Tab releases it.
-
-## Still open
-
-- Git author name is a placeholder ("Vinum Developer"). Needs the user's name if they want it changed.
-- App click-through by hand, including Rosetta install and D3DMetal bottles.
-- DXVK: the app needs a folder chosen by hand. No download flow.
-- M4: winetricks, a log viewer, and `.exe` file association (the Info.plist declares it, but Finder hasn't been tested).
-- The IDE shows stale SourceKit errors for `RuntimeManager.wineBinary` and `gptkWineRoot`. `swift build` passes.
-
-## Next steps
-
-1. Visually confirm the D3D11 sample renders (enable screen recording for the terminal, then retake the screenshot).
-2. ~~Add a backend picker to the app~~ done. Still missing: a DXVK download or install flow.
-3. Click through the app by hand: create a bottle, switch backends, run `d3d11-clear.exe` with the Run button, and delete a bottle.
-4. Decide on D3DMetal: get the GPTK files from the user, then test the layout guess.
-5. M4: winetricks (vcredist, dotnet, fonts), a log viewer, `.exe` file association from Finder, and polish.
-6. ~~Replace the deprecated `allowedFileTypes`~~ done.
-7. Initialize git and commit once the user asks for it.
-
-## UI and icon (2026-11-28)
-
-- **App icon:** `scripts/make-icon.swift` draws `Resources/AppIcon-1024.png`: a green glass bottle on a claret tile, with a paper label showing a window frame. `make-app.sh` turns it into `AppIcon.icns`.
-- **Bottle page:** opens with a wine-label header (New York serif name, foil rule, the runtime and graphics it runs on). It has:
-  - a Run program button, plus drag-and-drop of `.exe`/`.msi` onto the page
-  - a running indicator and a Stop all button (`wineserver -k`)
-  - Recent programs, read from the run-log headers (`RecentProgram`), with Run again
-  - Settings
-  - Files: show the C: drive, show logs, delete
-- **Sidebar:** each row has a glass icon tinted by backend, a short runtime name, and a green dot while a program runs. The app reopens on the last selected bottle.
-- **Palette** (`Sources/VinumApp/Theme.swift`): claret #6B1F3A, cellar #3E0F22, glass #2F5D50, paper #EFE6D2, foil #A8842F.
-
-## Settings, themes, logs, grape icon (2026-11-28)
-
-- **Icon:** a grape cluster with a vine leaf and tendril on a deep cellar tile (`scripts/make-icon.swift`).
-- **Settings window** (Cmd-,), `SettingsView` + `AppSettings` (UserDefaults keys `vinum.*`). Four tabs:
-  - General: appearance (system, light or dark; also sets `NSApp.appearance`).
-  - New bottles: default backend, runtime and Windows version.
-  - Graphics & runtimes: DXVK folder, GPTK status, and the runtime downloads (`RuntimeRows`).
-  - Advanced: log detail (WINEDEBUG), the esync/msync toggle, and folder shortcuts.
-- **Settings reach Wine through `WineLauncher.extraEnvironment`.** Precedence: process env, built-in defaults, settings, then the bottle env. Sync off forces `WINEESYNC`/`WINEMSYNC=0`. Selftest covers this.
-- **Log viewer sheet** ("View logs", plus "View last log" on recent programs): lists runs with their exit status and shows the log in an NSTextView that follows it live. Core: `RunLog` in `RecentPrograms.swift`.
-- **Fixes:**
-  - The detail view is keyed by bottle (`.id`), so an action can't run a program in the previously selected bottle. That bug ran `dyingsun.exe` in Vagante.
-  - Banners moved into the detail column, so the toolbar is unified again.
-- **Tested through UI scripting:**
-  - Dark switch from Settings
+- `swift build` passes. `vinum selftest` passes; it covers the bottle round-trip, legacy `vinum.json`, sha256, env precedence and DXMT runtime resolution.
+- Runtime installers tested:
+  - Wine Staging 11.21 was installed by hand earlier; its catalog entry hasn't been installed through the app yet.
+  - CrossOver Wine 24.0.7 (open source) installs through the app's installer from a fresh download, and the result is byte-identical to the hand-made copy.
+  - The DXMT runtime installs through the app's installer, and the result is byte-identical to the hand-made copy.
+- Tested by clicking through the app with UI scripting:
+  - Settings tabs and the Dark/Light switch
   - log viewer
-  - Vagante → Dying Sun → Run logs to the right bottle and runtime
+  - run in the correct bottle after switching bottles
   - Stop all
-  - a new bottle picks up the Settings defaults
+  - new-bottle defaults
+  - Licenses window
 
-## DXMT backend (2026-11-28)
+## Known issues
 
-- **New backend `Bottle.Backend.dxmt`, "DXMT (Metal)":** D3D10/11 (32- and 64-bit) translated straight to Metal by [DXMT](https://github.com/3Shain/dxmt) 0.80.
-  - **Result:** House of the Dying Sun runs on Direct3D 11 (`Dying Sun DXMT` bottle). The user says it runs nicely.
-- **Why it needs its own runtime:** the DXMT release is built as Wine *builtins*, so it can't be dropped into a prefix like DXVK. It needs a runtime whose `lib/wine` has it.
-  - Catalog entry `crossover-24.0.7-dxmt`, layout `.builtinOverlay`: an APFS clone (`cp -c`) of `crossover-24.0.7-oss` with DXMT's `x86_64-unix`/`x86_64-windows`/`i386-windows` files laid over it.
-  - Tested: the installer output is identical to the hand-made one.
-- **Runtime selection:** `RuntimeManager.wineBinary(for:)` sends DXMT bottles to `dxmtRuntimeID` unless one is pinned.
-  - A pinned runtime must have `winemetal.so` (`hasDXMT`). The DXMT runtime is never the default.
-  - Leaving DXMT drops a pinned DXMT runtime. Any backend switch that changes the Wine runtime re-runs prefix setup.
-  - Picking DXMT, or creating a DXMT bottle, without the runtime downloads it first and shows progress in the runtimes sheet.
-- Selftest covers DXMT runtime resolution.
-- DXVK 1.10.3 now lives in `Vinum/Graphics/dxvk-1.10.3`, and the app's DXVK folder setting points there.
-- DXMT v0.80 is MIT; later DXMT versions move to LGPL.
+- **Notepad++ menu bar:** wraps into several rows and shows □ MDI buttons under Wine. This is cosmetic.
+- **Running indicator:** only tracks programs started by the current app session. Programs started from the CLI, or before a relaunch, don't show as running.
+- **Recent programs:** arguments are stored space-joined in the log header, so an argument that contains spaces is split when re-run.
+- **Mouse capture:** games capture the mouse. Cmd-Tab releases it.
+- **Wine windows across Spaces:** when the user's terminal is full-screen in another Space, Wine windows shrink while they are off-screen.
+- **DXVK 1.10.3:** the repack has no `dxgi.dll`/`d3d9.dll`. Upstream DXVK 2+ needs geometry shaders, which MoltenVK lacks.
+- **D3DMetal:** 32-bit games crash on GPTK Wine 7.7 (`alloc_pages_vprot`). Use WineD3D or DXMT instead.
+- **Editor noise:** SourceKit reports stale "cannot find …" errors in the editor. Ignore them; `swift build` is the source of truth.
+- **Placeholder identity:** git author is "Vinum Developer", and the bundle ID is `com.example.vinum`.
 
-## Licenses page (2026-11-28)
+## Next steps (ideas)
 
-- Vinum › Licenses… (and Settings › General › About) opens `LicensesView`.
-- It covers Wine, CrossOver Wine, DXMT, DXVK, MoltenVK, the runtime support libraries and GPTK, giving for each: its role, license, how it reaches the Mac, copyright, and links.
-- The MIT (DXMT) and zlib (DXVK) texts are embedded, copied from their repos at the release tags. LGPL and Apache are linked.
-- Vinum itself is MIT (`LICENSE`, "Copyright (c) 2026 The Vinum authors"). It is shown first on the Licenses page and copied into the app bundle.
+1. **Winetricks-style helpers:** vcredist, .NET and core fonts for desktop apps. Fonts may fix the Notepad++ menu glitch.
+2. **Finder integration:** test "Open with Vinum" for `.exe`, and pick a bottle on open.
+3. **DXVK download:** add DXVK to the download catalog, so the folder doesn't have to be chosen by hand.
+4. **App shortcuts:** per-program launchers (a `.app` stub or a Dock shortcut), with icons extracted from the exe.
+5. **Run tracking:** track running programs across relaunches (`wineserver` or process scan).
+6. **Recent programs:** store launch arguments as JSON in the log header.
+7. **Distribution:** a real bundle ID, signing and notarization if Vinum is shared.
+8. **Cleanup:** delete the failed `House of the Dying Sun` bottle once DXMT is the keeper. Ask the user first.

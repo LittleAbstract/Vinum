@@ -1,0 +1,6 @@
+.build/
+build/
+.swiftpm/
+*.exe
+*.o
+*.dxvk-cache

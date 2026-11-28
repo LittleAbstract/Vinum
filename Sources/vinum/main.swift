@@ -1,0 +1,82 @@
+import Foundation
+import VinumCore
+
+// Usage:
+//   vinum doctor
+//   vinum bottle create <name>
+//   vinum run <bottle> <path/to/file.exe>
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(1)
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+let store = BottleStore(root: BottleStore.defaultRoot)
+
+do {
+    switch args.first {
+    case "doctor":
+        print("Apple Silicon: \(RosettaCheck.isAppleSilicon)")
+        print("Rosetta 2:     \(RosettaCheck.isInstalled() ? "installed" : "MISSING (run: softwareupdate --install-rosetta)")")
+        do {
+            print("Wine:          \(try RuntimeManager(root: RuntimeManager.defaultRoot).activeWineBinary().path)")
+        } catch {
+            print("Wine:          \(error)")
+        }
+
+    case "bottle" where args.count >= 3 && args[1] == "create":
+        let bottle = try store.create(name: args[2])
+        print("Created bottle '\(bottle.name)' at \(bottle.prefixPath.deletingLastPathComponent().path)")
+
+    case "run" where args.count >= 3:
+        let bottle = try store.load(named: args[1])
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).activeWineBinary()
+        let exe = URL(fileURLWithPath: args[2])
+        let process = try WineLauncher(wineBinary: wine).run(exe: exe, in: bottle)
+        process.waitUntilExit()
+        exit(process.terminationStatus)
+
+    case "backend" where args.count >= 3:
+        // vinum backend <bottle> <dxvk|d3dmetal|wined3d> [--dxvk <dir>] [--d3dmetal <dir>]
+        var bottle = try store.load(named: args[1])
+        guard let backend = Bottle.Backend(rawValue: args[2]) else { fail("unknown backend \(args[2])") }
+        func option(_ flag: String) -> URL? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return URL(fileURLWithPath: args[i + 1])
+        }
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).activeWineBinary()
+        let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("lib/wine", isDirectory: true)
+        try GraphicsBackendInstaller.apply(
+            backend, to: bottle, dxvkRoot: option("--dxvk"), d3dMetalRoot: option("--d3dmetal"), wineLibRoot: wineLib)
+        bottle.backend = backend
+        try store.save(bottle)
+        print("Backend set to \(backend.rawValue) for '\(bottle.name)'")
+
+    case "selftest":
+        // Replaces XCTest, which the Command Line Tools toolchain does not ship.
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL") \(name)")
+            if !ok { failures += 1 }
+        }
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vinum-selftest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let temp = BottleStore(root: tmp)
+        let made = try temp.create(name: "games", backend: .dxvk)
+        check("bottle save/load round-trip", try temp.load(named: "games") == made)
+        check("bottle list finds it", try temp.list().map(\.name) == ["games"])
+        check("prefix folder exists", FileManager.default.fileExists(atPath: made.prefixPath.path))
+        check("sha256(\"abc\")", sha256Hex(Data("abc".utf8))
+            == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
+        exit(failures == 0 ? 0 : 1)
+
+    default:
+        fail("usage: vinum doctor | selftest | bottle create <name> | run <bottle> <exe>")
+    }
+} catch {
+    fail("error: \(error)")
+}

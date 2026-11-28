@@ -1,0 +1,72 @@
+# Vinum checkpoint
+
+Date: 2026-11-27. Project: `~/Projects/Vinum` (not a git repo yet).
+
+Vinum is a Swift front-end around Wine for running Windows `.exe` files on Apple Silicon. Plan: `~/.claude/plans/okay-idea-is-to-glowing-crane.md`.
+
+## Environment
+
+- Mac: Apple Silicon (arm64), macOS 27.2, Swift 6.4, Command Line Tools only (no full Xcode, so no XCTest and no `xcodebuild`).
+- Rosetta 2: installed (user did this).
+- Wine: Gcenx `wine-staging-11.21` at `~/Library/Application Support/Vinum/Runtimes/11.21-staging/Wine Staging.app/Contents/Resources/wine/bin/wine`. Runs under Rosetta and reports `wine-11.21 (Staging)`.
+- Test bottle: `~/Library/Application Support/Vinum/Bottles/test`, prefix initialized with `wineboot`, backend currently `dxvk`.
+- DXVK-macOS 1.10.3 repack (2023) extracted under the scratchpad at `<scratchpad>/dxvk/`. The scratchpad can be cleared, so re-download if it's gone: `gh release download v1.10.3-20230507-repack -R Gcenx/DXVK-macOS`.
+- mingw-w64 installed via Homebrew at `/opt/homebrew/bin` (needs `PATH` set in new shells).
+
+## Layout
+
+```
+Package.swift                  SwiftPM: VinumCore (lib), vinum (CLI), VinumApp (SwiftUI)
+Sources/VinumCore/
+  Bottle.swift                 Bottle model, BottleStore (create/save/load/list/delete)
+  RosettaCheck.swift           Rosetta detect/install, VinumError
+  RuntimeManager.swift         finds wine binary in Runtimes/, sha256Hex
+  WineLauncher.swift           env (WINEPREFIX, WINEDLLOVERRIDES), run/initializePrefix/shutdown
+  GraphicsBackend.swift        GraphicsBackendInstaller: apply(backend), dllOverrides, restoreBuiltins
+Sources/vinum/main.swift       CLI: doctor, selftest, bottle create, run, backend
+Sources/VinumApp/              SwiftUI: VinumApp, AppModel, ContentView, BottleDetailView, NewBottleSheet
+scripts/make-app.sh            builds build/Vinum.app (ad-hoc signed, .exe/.msi doc types)
+samples/d3d11-clear/           main.c + Makefile, D3D11 test program (builds with mingw)
+```
+
+## Done
+
+- **M1 (CLI smoke test):** `wineboot -u` succeeded in the test bottle. `vinum run` launched `notepad.exe` as a Wine process. The window itself was not visually confirmed.
+- **M2 (SwiftUI app):** `swift build` passes. `scripts/make-app.sh` builds `build/Vinum.app`, Info.plist lints, and the app launches and stays running. New bottles run `wineboot` in the background. Selftest passes.
+- **M3 (graphics backends), partly:**
+  - `vinum backend <bottle> dxvk|wined3d|d3dmetal [--dxvk DIR] [--d3dmetal DIR]` copies DLLs in and restores Wine builtins. Checksums confirmed for the switch back to WineD3D.
+  - WineLauncher now sets `WINEDLLOVERRIDES` from the backend, plus `mscoree,mshtml=`.
+  - With DXVK, `d3d11.dll` loads as `native`. The sample `d3d11-clear.exe` ran for 25 s without crashing.
+  - Fixed two bugs found in review: switching away from DXVK deleted Wine's builtins, and the backend overrides were never applied.
+  - The D3D11 sample now prints `D3D11 device created: NVIDIA GeForce 6800` and `frame loop started` under DXVK. The adapter name is probably DXVK's default, not a real GPU.
+  - `vinum run` launches exes directly with `wine <exe>`, not `start /unix`, so console output reaches the log.
+- **App backend control (2026-11-28):** the bottle detail view has a backend picker, DXVK and D3DMetal folder choosers (stored in UserDefaults), and a "setting up prefix" status line. `AppModel.setBackend` calls the same installer as the CLI.
+- **App file picker:** uses `UTType` instead of the deprecated `allowedFileTypes`.
+
+## Not verified
+
+- **Rendered output:** the sample's blue clear color is not confirmed. Screenshots failed (`could not create image from display`), so screen-recording permission is needed for the terminal.
+- **App click-through:** the app's backend picker and Run button have been built and launched, but not clicked through by hand.
+- **D3DMetal:** not tested. The DLL layout in `GraphicsBackend.swift` is a guess and must be checked against a real GPTK install (needs Apple's licence; the user supplies it).
+- **D3D9 and DXGI:** the DXVK 1.10.3 repack ships no `dxgi.dll` or `d3d9.dll`, so Wine's builtin DXGI runs alongside DXVK. Check whether a newer DXVK-macOS build is needed.
+
+## Gaps and known issues
+
+- **DXVK is not bundled:** the user must choose a DXVK folder in the app. There is no download flow.
+- **App prefix-setup state:** shown in the detail view, but the Run button is not disabled while setup runs.
+- **App shows Rosetta install button:** untested.
+- **No `@State`:** the Command Line Tools lack the SwiftUI macro plugin, so view state lives in `AppModel` as `@Published` properties.
+- **`vinum run` error handling:** minimal.
+- **Editor diagnostic:** the IDE reports `No such module 'VinumCore'` in `AppModel.swift`. `swift build` passes, so this is probably stale indexing.
+- **Launch from `vinum run` vs. the app:** the app's Run button calls `WineLauncher.run` directly, so it gets the same env as the CLI. It has not been tested end to end.
+- **Not a git repo, nothing committed.**
+
+## Next steps
+
+1. Visually confirm the D3D11 sample renders (enable screen recording for the terminal, then retake the screenshot).
+2. ~~Add a backend picker to the app~~ done. Still missing: a DXVK download or install flow.
+3. Click through the app by hand: create a bottle, switch backends, run `d3d11-clear.exe` with the Run button, and delete a bottle.
+4. Decide on D3DMetal: get the GPTK files from the user, then test the layout guess.
+5. M4: winetricks (vcredist, dotnet, fonts), a log viewer, `.exe` file association from Finder, and polish.
+6. ~~Replace the deprecated `allowedFileTypes`~~ done.
+7. Initialize git and commit once the user asks for it.

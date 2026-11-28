@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+APP_DIR="build/Vinum.app"
+CONTENTS="$APP_DIR/Contents"
+
+swift build -c release --product VinumApp
+
+rm -rf "$APP_DIR"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+cp ".build/release/VinumApp" "$CONTENTS/MacOS/Vinum"
+
+cat > "$CONTENTS/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Vinum</string>
+    <key>CFBundleDisplayName</key>
+    <string>Vinum</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.vinum</string>
+    <key>CFBundleExecutable</key>
+    <string>Vinum</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Windows Executable</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.microsoft.windows-executable</string>
+            </array>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>exe</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Windows Installer Package</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.microsoft.msi-installer</string>
+            </array>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>msi</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
+PLIST
+
+codesign --force --deep --sign - "$APP_DIR"
+
+echo "$REPO_ROOT/$APP_DIR"

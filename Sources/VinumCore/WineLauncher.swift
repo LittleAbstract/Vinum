@@ -40,6 +40,8 @@ public struct WineLauncher {
         // Pass the exe straight to wine, not through `start /unix`: `start` puts console programs in
         // their own console, so their stdout never reaches the pipe we read.
         let process = makeProcess(for: bottle, arguments: [exe.path])
+        // Games load assets by relative path (gfx/..., data/...), so start in the exe's own folder.
+        process.currentDirectoryURL = exe.deletingLastPathComponent()
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe

@@ -75,6 +75,20 @@ samples/d3d11-clear/           main.c + Makefile, D3D11 test program (builds wit
 - CLI backend names are case-insensitive. `vinum run` checks that the exe exists first.
 - Evaluation DMG detached.
 
+## CrossOver runtimes (2026-11-28)
+
+Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <name|default>`, `vinum bottle init <bottle>`, plus the "Wine runtime" picker in the app). Only version-named folders (starting with a digit) can become the default runtime.
+
+- **`crossover-24.0.7-oss`, the working one:** Gcenx's open-source WineCX 24.0.7_7 (LGPL, Wine 9.0), from the `Sikarugir-App/Engines` release `WS12WineCX24.0.7_7.tar.xz` (sha256 `203f9e9f…5fd1c`).
+  - Layout: `wswine.bundle/{bin,lib}`. The engine's rpath is `@loader_path/../../`, so the x86_64 support dylibs (libinotify, freetype, MoltenVK, gnutls, …) were copied from the 11.21-staging runtime into `wswine.bundle/lib/`, and the runtime root has symlinks to them.
+  - The engine tarball is kept in `Vinum/Downloads/winecx-24.0.7_7/`.
+- **House of the Dying Sun** (Unity 5.4, 32-bit) **is playable** in the `Dying Sun OSS` bottle (WineD3D). The user confirmed it on screen. Unity falls back to D3D9 over OpenGL. It still crashes on every other runtime.
+- **`crossover-26.3`:** symlinks to the *commercial CrossOver trial* (`/Applications/MacPorts/CrossOver.app`, from the MacPorts `CrossOver` port, licence Commercial). The game starts but shows a black screen: its WineD3D sends D3D11 to Vulkan/MoltenVK, and the Metal shader compile fails (`textureunsupported`). That runtime needs `CX_ROOT` in the bottle env. Keep it for testing only, or remove it when the trial ends.
+- Not done yet:
+  - Installing a WineCX engine is manual. It should become an app download flow that includes the dylib step.
+  - Try CrossOver's DXMT (32-bit D3D11 → Metal) as a backend.
+- The game captures the mouse. Cmd-Tab releases it.
+
 ## Still open
 
 - Git author name is a placeholder ("Vinum Developer"). Needs the user's name if they want it changed.

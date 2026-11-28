@@ -35,6 +35,9 @@ public struct RuntimeManager {
     private static let binaryCandidates = [
         "Wine Staging.app/Contents/Resources/wine/bin/wine",
         "Wine Staging.app/Contents/Resources/wine/bin/wine64",
+        // Sikarugir/Wineskin engine layout (e.g. open-source WineCX): support dylibs sit next to
+        // wswine.bundle, because the engine's rpath is @loader_path/../../.
+        "wswine.bundle/bin/wine",
         "bin/wine64",
         "bin/wine",
     ]

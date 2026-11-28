@@ -34,7 +34,8 @@ do {
         let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle.backend)
         let exe = URL(fileURLWithPath: args[2])
         guard FileManager.default.fileExists(atPath: exe.path) else { fail("no such file: \(exe.path)") }
-        let process = try WineLauncher(wineBinary: wine).run(exe: exe, in: bottle)
+        // Anything after the exe is passed to the program, e.g. Unity's -force-d3d9.
+        let process = try WineLauncher(wineBinary: wine).run(exe: exe, arguments: Array(args.dropFirst(3)), in: bottle)
         process.waitUntilExit()
         exit(process.terminationStatus)
 

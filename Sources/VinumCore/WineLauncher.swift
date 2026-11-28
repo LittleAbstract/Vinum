@@ -44,10 +44,15 @@ public struct WineLauncher {
     /// The log file is named `<yyyyMMdd-HHmmss>-<exe name>.log` and starts with a header
     /// (backend, runtime, exe path), so a bad run can be checked afterwards.
     @discardableResult
-    public func run(exe: URL, in bottle: Bottle, onOutput: @escaping (String) -> Void = { print($0, terminator: "") }) throws -> Process {
+    public func run(
+        exe: URL,
+        arguments: [String] = [],
+        in bottle: Bottle,
+        onOutput: @escaping (String) -> Void = { print($0, terminator: "") }
+    ) throws -> Process {
         // Pass the exe straight to wine, not through `start /unix`: `start` puts console programs in
         // their own console, so their stdout never reaches the pipe we read.
-        let process = makeProcess(for: bottle, arguments: [exe.path])
+        let process = makeProcess(for: bottle, arguments: [exe.path] + arguments)
         // Games load assets by relative path (gfx/..., data/...), so start in the exe's own folder.
         process.currentDirectoryURL = exe.deletingLastPathComponent()
 
@@ -64,6 +69,7 @@ public struct WineLauncher {
         backend: \(bottle.backend.rawValue)
         runtime: \(wineBinary.path)
         exe:     \(exe.path)
+        args:    \(arguments.joined(separator: " "))
         started: \(Date())
 
         """

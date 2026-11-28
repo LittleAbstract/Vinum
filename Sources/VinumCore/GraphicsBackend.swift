@@ -9,7 +9,7 @@ public enum GraphicsBackendInstaller {
     private static let d3dMetalCandidates = ["d3d11.dll", "d3d12.dll", "dxgi.dll", "d3d12core.dll"]
 
     /// Every DLL a translation backend may have placed in the prefix. Removed before any backend change.
-    private static let managedDLLs = ["d3d9.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll", "dxgi.dll"]
+    private static let managedDLLs = ["d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll", "dxgi.dll"]
 
     /// Returns the DXVK DLL names present in both `x64/` and `x32/` under `dxvkRoot`.
     /// - Parameter dxvkRoot: The unpacked DXVK folder, containing `x64/` and `x32/`.
@@ -89,7 +89,7 @@ public enum GraphicsBackendInstaller {
     /// - Returns: The override string, or an empty string for `.wined3d`.
     public static func dllOverrides(for backend: Bottle.Backend) -> String {
         switch backend {
-        case .dxvk: return "d3d9,d3d10core,d3d11,dxgi=n,b"
+        case .dxvk: return "d3d8,d3d9,d3d10core,d3d11,dxgi=n,b"
         case .d3dMetal: return "d3d11,d3d12,d3d12core,dxgi=n,b"
         case .wined3d: return ""
         }

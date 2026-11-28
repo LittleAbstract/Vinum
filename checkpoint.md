@@ -121,3 +121,23 @@ Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <n
   - Files: show the C: drive, show logs, delete
 - **Sidebar:** each row has a glass icon tinted by backend, a short runtime name, and a green dot while a program runs. The app reopens on the last selected bottle.
 - **Palette** (`Sources/VinumApp/Theme.swift`): claret #6B1F3A, cellar #3E0F22, glass #2F5D50, paper #EFE6D2, foil #A8842F.
+
+## Settings, themes, logs, grape icon (2026-11-28)
+
+- **Icon:** a grape cluster with a vine leaf and tendril on a deep cellar tile (`scripts/make-icon.swift`).
+- **Settings window** (Cmd-,), `SettingsView` + `AppSettings` (UserDefaults keys `vinum.*`). Four tabs:
+  - General: appearance (system, light or dark; also sets `NSApp.appearance`).
+  - New bottles: default backend, runtime and Windows version.
+  - Graphics & runtimes: DXVK folder, GPTK status, and the runtime downloads (`RuntimeRows`).
+  - Advanced: log detail (WINEDEBUG), the esync/msync toggle, and folder shortcuts.
+- **Settings reach Wine through `WineLauncher.extraEnvironment`.** Precedence: process env, built-in defaults, settings, then the bottle env. Sync off forces `WINEESYNC`/`WINEMSYNC=0`. Selftest covers this.
+- **Log viewer sheet** ("View logs", plus "View last log" on recent programs): lists runs with their exit status and shows the log in an NSTextView that follows it live. Core: `RunLog` in `RecentPrograms.swift`.
+- **Fixes:**
+  - The detail view is keyed by bottle (`.id`), so an action can't run a program in the previously selected bottle. That bug ran `dyingsun.exe` in Vagante.
+  - Banners moved into the detail column, so the toolbar is unified again.
+- **Tested through UI scripting:**
+  - Dark switch from Settings
+  - log viewer
+  - Vagante → Dying Sun → Run logs to the right bottle and runtime
+  - Stop all
+  - a new bottle picks up the Settings defaults

@@ -5,47 +5,56 @@ struct ContentView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !model.rosettaInstalled {
-                RosettaBanner()
-            }
-            if let message = model.errorMessage {
-                ErrorBanner(message: message)
-            }
-            NavigationSplitView {
-                List(selection: $model.selectedID) {
-                    Section("Bottles") {
-                        ForEach(model.bottles) { bottle in
-                            BottleRow(bottle: bottle)
-                                .tag(bottle.id)
-                        }
+        // The split view is the window's root, so the toolbar stays unified with the sidebar.
+        // Banners sit inside the detail column instead of above the whole split view.
+        NavigationSplitView {
+            List(selection: $model.selectedID) {
+                Section("Bottles") {
+                    ForEach(model.bottles) { bottle in
+                        BottleRow(bottle: bottle)
+                            .tag(bottle.id)
                     }
                 }
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240)
-            } detail: {
+            }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+        } detail: {
+            Group {
                 if let bottle = model.selectedBottle {
+                    // A fresh view per bottle, so Run, drop and sheet actions never act on the
+                    // previously selected bottle.
                     BottleDetailView(bottle: bottle)
+                        .id(bottle.id)
                 } else {
                     EmptyDetail()
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        model.showingRuntimes = true
-                    } label: {
-                        Label("Wine runtimes", systemImage: "arrow.down.circle")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    if !model.rosettaInstalled {
+                        RosettaBanner()
                     }
-                    .help("Download Wine runtimes")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        model.openNewBottleSheet()
-                    } label: {
-                        Label("New bottle", systemImage: "plus")
+                    if let message = model.errorMessage {
+                        ErrorBanner(message: message)
                     }
-                    .help("New bottle")
                 }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.showingRuntimes = true
+                } label: {
+                    Label("Wine runtimes", systemImage: "arrow.down.circle")
+                }
+                .help("Download Wine runtimes")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.openNewBottleSheet()
+                } label: {
+                    Label("New bottle", systemImage: "plus")
+                }
+                .help("New bottle")
             }
         }
         .sheet(isPresented: $model.showingNewBottle) {
@@ -53,6 +62,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showingRuntimes) {
             RuntimesSheet()
+        }
+        .sheet(item: $model.logViewer) { request in
+            LogViewerSheet(bottle: request.bottle, selecting: request.logID)
         }
     }
 }

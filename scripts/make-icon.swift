@@ -1,5 +1,4 @@
-// Draws Vinum's app icon: a green glass bottle on a claret tile, with a paper label that carries
-// a plain window frame (a Windows program, without borrowing anyone's logo).
+// Draws Vinum's app icon: a bunch of grapes with a vine leaf and tendril on a claret tile.
 // Usage: swift scripts/make-icon.swift <out.png>   (1024x1024)
 import AppKit
 
@@ -11,9 +10,10 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
             blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
 }
 
-let claret = rgb(0x7A2443), cellar = rgb(0x3E0F22)
-let glassDark = rgb(0x1B3F33), glassMid = rgb(0x3F7A68)
-let paper = rgb(0xEFE6D2), foilLight = rgb(0xE4C46A), foilDark = rgb(0xA07C2C)
+let claret = rgb(0x4E1530), cellar = rgb(0x1F0812)  // deep cellar tile, so the grapes stand out
+let grapeLight = rgb(0xA0407A), grapeDark = rgb(0x3A0F35), grapeRim = rgb(0x24081F)
+let woody = rgb(0x6B4A2B), woodyLight = rgb(0x8A6238)
+let leafLight = rgb(0x5FAE93), leafDark = rgb(0x2F5D50), vein = rgb(0xA8D5C4, 0.6)
 
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
 let ctx = CGContext(data: nil, width: Int(size), height: Int(size), bitsPerComponent: 8, bytesPerRow: 0,
@@ -37,73 +37,125 @@ ctx.saveGState()
 ctx.addPath(tilePath); ctx.clip()
 ctx.drawLinearGradient(gradient([claret, cellar]), start: CGPoint(x: 0, y: tile.minY),
                        end: CGPoint(x: 0, y: tile.maxY), options: [])
-// A low glow behind the bottle, like light through a cellar window.
-ctx.drawRadialGradient(gradient([rgb(0xB0456A, 0.45), rgb(0xB0456A, 0)]),
+// A low glow behind the bunch, like light through a cellar window.
+ctx.drawRadialGradient(gradient([rgb(0xC0587E, 0.35), rgb(0xB0456A, 0)]),
                        startCenter: CGPoint(x: 512, y: 470), startRadius: 0,
                        endCenter: CGPoint(x: 512, y: 470), endRadius: 380, options: [])
 ctx.restoreGState()
 
-// Bottle silhouette (Bordeaux shape), symmetric around x = 512.
-let cx = 512.0
-let neckHalf = 42.0, bodyHalf = 150.0
-let neckTop = 168.0, shoulderStart = 350.0, bodyTop = 530.0, bottom = 868.0
-let bottle = CGMutablePath()
-bottle.move(to: CGPoint(x: cx - neckHalf, y: neckTop))
-bottle.addLine(to: CGPoint(x: cx + neckHalf, y: neckTop))
-bottle.addLine(to: CGPoint(x: cx + neckHalf, y: shoulderStart))
-bottle.addCurve(to: CGPoint(x: cx + bodyHalf, y: bodyTop),
-                control1: CGPoint(x: cx + neckHalf, y: shoulderStart + 100),
-                control2: CGPoint(x: cx + bodyHalf, y: bodyTop - 95))
-bottle.addLine(to: CGPoint(x: cx + bodyHalf, y: bottom - 28))
-bottle.addQuadCurve(to: CGPoint(x: cx + bodyHalf - 28, y: bottom), control: CGPoint(x: cx + bodyHalf, y: bottom))
-bottle.addLine(to: CGPoint(x: cx - bodyHalf + 28, y: bottom))
-bottle.addQuadCurve(to: CGPoint(x: cx - bodyHalf, y: bottom - 28), control: CGPoint(x: cx - bodyHalf, y: bottom))
-bottle.addLine(to: CGPoint(x: cx - bodyHalf, y: bodyTop))
-bottle.addCurve(to: CGPoint(x: cx - neckHalf, y: shoulderStart),
-                control1: CGPoint(x: cx - bodyHalf, y: bodyTop - 95),
-                control2: CGPoint(x: cx - neckHalf, y: shoulderStart + 100))
-bottle.closeSubpath()
+// ---- Grape cluster -------------------------------------------------------------------------
+// Inverted-triangle bunch: rows of 5,4,3,3,2,1 grapes, drawn back (top) to front (bottom).
+let r = 54.0, step = 88.0, rowStep = 70.0
+let rows = [5, 4, 3, 3, 2, 1]
+let top = 462.0
+var grapes: [CGPoint] = []
+for (i, n) in rows.enumerated() {
+    for j in 0..<n {
+        // Tiny deterministic wobble so the bunch doesn't look machine-gridded.
+        let wob = CGFloat(((i * 7 + j * 13) % 5) - 2) * 2.5
+        grapes.append(CGPoint(x: 512 + (CGFloat(j) - CGFloat(n - 1) / 2) * step + wob,
+                              y: top + CGFloat(i) * rowStep - wob))
+    }
+}
 
+// Soft shadow pooled under the whole cluster.
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: 18), blur: 30, color: rgb(0x000000, 0.45))
-ctx.addPath(bottle); ctx.setFillColor(glassDark); ctx.fillPath()
-ctx.restoreGState()
-ctx.saveGState()
-ctx.addPath(bottle); ctx.clip()
-// Round glass: dark edges, lighter middle-left.
-ctx.drawLinearGradient(gradient([glassDark, glassMid, glassDark], [0, 0.38, 1]),
-                       start: CGPoint(x: cx - bodyHalf, y: 0), end: CGPoint(x: cx + bodyHalf, y: 0), options: [])
-// Specular stripe down the left side of the glass.
-let shine = CGPath(roundedRect: CGRect(x: cx - bodyHalf + 34, y: bodyTop + 10, width: 18, height: 300),
-                   cornerWidth: 9, cornerHeight: 9, transform: nil)
-ctx.addPath(shine); ctx.setFillColor(rgb(0xFFFFFF, 0.22)); ctx.fillPath()
+ctx.setShadow(offset: CGSize(width: 0, height: 22), blur: 34, color: rgb(0x000000, 0.5))
+ctx.setFillColor(grapeDark)
+for g in grapes { ctx.fillEllipse(in: CGRect(x: g.x - r, y: g.y - r, width: r * 2, height: r * 2)) }
 ctx.restoreGState()
 
-// Foil capsule over the neck.
-let capsule = CGPath(roundedRect: CGRect(x: cx - neckHalf - 6, y: neckTop - 14, width: (neckHalf + 6) * 2, height: 132),
-                     cornerWidth: 14, cornerHeight: 14, transform: nil)
+for g in grapes {
+    let rect = CGRect(x: g.x - r, y: g.y - r, width: r * 2, height: r * 2)
+    // A dark halo under each berry separates it from its neighbours.
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 10, color: rgb(0x14040F, 0.7))
+    ctx.setFillColor(grapeDark); ctx.fillEllipse(in: rect)
+    ctx.restoreGState()
+    // Body: light source top-left.
+    ctx.saveGState()
+    ctx.addEllipse(in: rect); ctx.clip()
+    let light = CGPoint(x: g.x - r * 0.35, y: g.y - r * 0.4)
+    ctx.drawRadialGradient(gradient([grapeLight, grapeDark]), startCenter: light, startRadius: 0,
+                           endCenter: light, endRadius: r * 1.55, options: [.drawsAfterEndLocation])
+    ctx.restoreGState()
+    ctx.setStrokeColor(grapeRim); ctx.setLineWidth(2.5); ctx.strokeEllipse(in: rect.insetBy(dx: 1, dy: 1))
+    // Soft highlight.
+    ctx.saveGState()
+    ctx.translateBy(x: g.x - r * 0.38, y: g.y - r * 0.42)
+    ctx.rotate(by: -0.6)
+    ctx.drawRadialGradient(gradient([rgb(0xFFFFFF, 0.5), rgb(0xFFFFFF, 0)]), startCenter: .zero, startRadius: 0,
+                           endCenter: .zero, endRadius: r * 0.3, options: [])
+    ctx.restoreGState()
+}
+
+// ---- Vine leaf: five lobes, upper-left of the stem (drawn first so the stem tip overlaps its base) ------------------------------------------
+let leafBase = CGPoint(x: 548, y: 300), leafLen = 235.0, leafTilt = -1.3 // radians from straight up
+func polar(_ ang: CGFloat, _ rad: CGFloat) -> CGPoint {   // 0 = up, positive = clockwise
+    CGPoint(x: sin(ang) * rad, y: -cos(ang) * rad)
+}
+let lobeAngles: [CGFloat] = [-1.55, -0.8, 0, 0.8, 1.55]
+let lobeLens: [CGFloat] = [0.62, 0.9, 1.0, 0.9, 0.62]
+let leaf = CGMutablePath()
+var veins: [CGPoint] = []
+leaf.move(to: polar(lobeAngles[0] - 0.5, leafLen * 0.3))
+for (k, ang) in lobeAngles.enumerated() {
+    let len = leafLen * lobeLens[k]
+    let nextAng = k + 1 < lobeAngles.count ? (ang + lobeAngles[k + 1]) / 2 : ang + 0.5
+    let prevAng = k > 0 ? (ang + lobeAngles[k - 1]) / 2 : ang - 0.5
+    let sinusR = k + 1 < lobeAngles.count ? leafLen * 0.34 : leafLen * 0.3
+    leaf.addCurve(to: polar(nextAng, sinusR),
+                  control1: polar(ang - (ang - prevAng) * 0.9, len * 1.12),
+                  control2: polar(ang + (nextAng - ang) * 0.9, len * 1.12))
+    veins.append(polar(ang, len * 0.86))
+}
+leaf.closeSubpath()
 ctx.saveGState()
-ctx.addPath(capsule); ctx.clip()
-ctx.drawLinearGradient(gradient([foilDark, foilLight, foilDark], [0, 0.4, 1]),
-                       start: CGPoint(x: cx - neckHalf, y: 0), end: CGPoint(x: cx + neckHalf, y: 0), options: [])
-ctx.setFillColor(rgb(0x000000, 0.18))
-ctx.fill(CGRect(x: cx - neckHalf - 6, y: neckTop + 100, width: (neckHalf + 6) * 2, height: 8))
+ctx.translateBy(x: leafBase.x, y: leafBase.y); ctx.rotate(by: leafTilt)
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: 10), blur: 16, color: rgb(0x000000, 0.45))
+ctx.addPath(leaf); ctx.setFillColor(leafDark); ctx.fillPath()
+ctx.restoreGState()
+ctx.saveGState()
+ctx.addPath(leaf); ctx.clip()
+ctx.drawLinearGradient(gradient([leafLight, leafDark]), start: polar(0, leafLen), end: .zero, options: [.drawsAfterEndLocation])
+ctx.restoreGState()
+ctx.addPath(leaf); ctx.setStrokeColor(rgb(0x1E4237)); ctx.setLineWidth(3); ctx.strokePath()
+ctx.setStrokeColor(vein); ctx.setLineWidth(6); ctx.setLineCap(.round)
+for v in veins { ctx.move(to: .zero); ctx.addLine(to: v); ctx.strokePath() }
 ctx.restoreGState()
 
-// Paper label with a gold inner rule.
-let label = CGRect(x: cx - bodyHalf + 22, y: 600, width: (bodyHalf - 22) * 2, height: 200)
-ctx.addPath(CGPath(roundedRect: label, cornerWidth: 12, cornerHeight: 12, transform: nil))
-ctx.setFillColor(paper); ctx.fillPath()
-ctx.addPath(CGPath(roundedRect: label.insetBy(dx: 12, dy: 12), cornerWidth: 6, cornerHeight: 6, transform: nil))
-ctx.setStrokeColor(foilDark); ctx.setLineWidth(5); ctx.strokePath()
-
-// The window frame on the label: outline, filled title bar.
-let window = CGRect(x: cx - 70, y: label.midY - 48, width: 140, height: 96)
-ctx.addPath(CGPath(roundedRect: window, cornerWidth: 10, cornerHeight: 10, transform: nil))
-ctx.setStrokeColor(cellar); ctx.setLineWidth(11); ctx.strokePath()
+// ---- Stem ----------------------------------------------------------------------------------
+let stemBase = CGPoint(x: 508, y: 440), stemTip = CGPoint(x: 552, y: 292)
+let stem = CGMutablePath()
+stem.move(to: stemBase)
+stem.addCurve(to: stemTip, control1: CGPoint(x: 500, y: 380), control2: CGPoint(x: 528, y: 340))
 ctx.saveGState()
-ctx.addPath(CGPath(roundedRect: window, cornerWidth: 10, cornerHeight: 10, transform: nil)); ctx.clip()
-ctx.setFillColor(cellar); ctx.fill(CGRect(x: window.minX, y: window.minY, width: window.width, height: 30))
+ctx.setLineCap(.round)
+ctx.setShadow(offset: CGSize(width: 0, height: 6), blur: 10, color: rgb(0x000000, 0.45))
+ctx.addPath(stem); ctx.setStrokeColor(woody); ctx.setLineWidth(30); ctx.strokePath()
+ctx.restoreGState()
+ctx.setLineCap(.round)
+ctx.addPath(stem); ctx.setStrokeColor(woodyLight); ctx.setLineWidth(7)
+ctx.translateBy(x: -6, y: 0); ctx.strokePath(); ctx.translateBy(x: 6, y: 0)
+
+// ---- Tendril: a thin curl off the right of the stem -----------------------------------------
+let tendril = CGMutablePath()
+let tStart = CGPoint(x: 538, y: 340)
+tendril.move(to: tStart)
+tendril.addCurve(to: CGPoint(x: 650, y: 296), control1: CGPoint(x: 570, y: 335), control2: CGPoint(x: 620, y: 330))
+// Tightening spiral (screen-space, clockwise) around (662, 262).
+let sc = CGPoint(x: 662, y: 262)
+var a = CGFloat.pi * 0.62
+var rad = 36.0
+while rad > 4 {
+    tendril.addLine(to: CGPoint(x: sc.x + cos(a) * rad, y: sc.y + sin(a) * rad))
+    a += 0.2; rad -= 0.55
+}
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: 4), blur: 6, color: rgb(0x000000, 0.4))
+ctx.addPath(tendril); ctx.setStrokeColor(rgb(0x8FBF7A)); ctx.setLineWidth(9)
+ctx.setLineCap(.round); ctx.setLineJoin(.round); ctx.strokePath()
 ctx.restoreGState()
 
 let image = ctx.makeImage()!

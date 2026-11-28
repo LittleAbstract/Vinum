@@ -5,12 +5,18 @@ public struct WineLauncher {
     /// Path to the Wine binary, for example `<runtime>/bin/wine64`.
     public let wineBinary: URL
 
+    /// Global environment from app settings (log level, esync/msync). See `environment(for:)` for precedence.
+    public var extraEnvironment: [String: String] = [:]
+
     public init(wineBinary: URL) {
         self.wineBinary = wineBinary
     }
 
     /// The environment for a bottle: WINEPREFIX, the backend's settings, and the bottle's own vars.
     public func environment(for bottle: Bottle) -> [String: String] {
+        // Precedence, lowest to highest:
+        //   process environment < built-in defaults < extraEnvironment < bottle.env
+        // Exception: extraEnvironment WINEESYNC/WINEMSYNC == "0" (sync disabled globally) beats bottle.env.
         var env = ProcessInfo.processInfo.environment
         env["WINEPREFIX"] = bottle.prefixPath.path
         // Errors and unimplemented-feature warnings go to the run log. Other Wine channels stay quiet.
@@ -20,8 +26,14 @@ public struct WineLauncher {
         let backendOverride = GraphicsBackendInstaller.dllOverrides(for: bottle.backend)
         let overrides = ["mscoree,mshtml="] + (backendOverride.isEmpty ? [] : [backendOverride])
         env["WINEDLLOVERRIDES"] = (bottle.env["WINEDLLOVERRIDES"] ?? overrides.joined(separator: ";"))
+        for (key, value) in extraEnvironment {
+            env[key] = value
+        }
         for (key, value) in bottle.env {
             env[key] = value
+        }
+        for key in ["WINEESYNC", "WINEMSYNC"] where extraEnvironment[key] == "0" {
+            env[key] = "0"
         }
         return env
     }

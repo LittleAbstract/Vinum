@@ -115,6 +115,9 @@ struct BottleDetailView: View {
                     .disabled(isSettingUp)
                 }
                 .contextMenu {
+                    Button("View last log") {
+                        model.showLogs(for: bottle, program: program)
+                    }
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([program.exe])
                     }
@@ -178,8 +181,8 @@ struct BottleDetailView: View {
                 }
             }
             LabeledContent("Run logs") {
-                Button("Show logs") {
-                    showLogs()
+                Button("View logs") {
+                    model.showLogs(for: bottle)
                 }
             }
             HStack {
@@ -210,13 +213,6 @@ struct BottleDetailView: View {
     private var gptkInstalled: Bool {
         FileManager.default.isExecutableFile(
             atPath: RuntimeManager.gptkWineRoot.appendingPathComponent("bin/wine64").path)
-    }
-
-    /// Opens the bottle's logs folder in Finder, creating it if no run has happened yet.
-    private func showLogs() {
-        let folder = WineLauncher.logsFolder(for: bottle)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(folder)
     }
 
     private func pickFolder(title: String) -> URL? {

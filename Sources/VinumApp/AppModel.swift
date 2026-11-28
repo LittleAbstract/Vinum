@@ -56,9 +56,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// App-wide settings (new-bottle defaults, log level, sync). Set by VinumApp at launch.
+    var settings: AppSettings?
+
+    /// A launcher that applies the app-wide settings (log level, esync/msync) to every run.
+    private func launcher(_ wine: URL) -> WineLauncher {
+        var launcher = WineLauncher(wineBinary: wine)
+        launcher.extraEnvironment = settings?.launchEnvironment ?? [:]
+        return launcher
+    }
+
     func openNewBottleSheet() {
         newBottleName = ""
-        newBottleBackend = .dxvk
+        newBottleBackend = settings?.defaultBackend ?? .dxvk
         showingNewBottle = true
     }
 
@@ -86,7 +96,14 @@ final class AppModel: ObservableObject {
             return nil
         }
         do {
-            let bottle = try store.create(name: trimmed, backend: backend)
+            var bottle = try store.create(
+                name: trimmed, windowsVersion: settings?.defaultWindowsVersion ?? "win10", backend: backend)
+            // The default runtime from Settings, if it is installed. D3DMetal always uses GPTK's Wine.
+            if let runtimeID = settings?.defaultRuntime, backend != .d3dMetal,
+               installedRuntimes.contains(runtimeID) {
+                bottle.runtime = runtimeID
+                try store.save(bottle)
+            }
             reloadBottles()
             selectedID = bottle.id
             if let wine = try? runtime.wineBinary(for: bottle) {
@@ -103,10 +120,11 @@ final class AppModel: ObservableObject {
     /// `initializingBottleID` is set while this runs.
     private func initializePrefix(_ bottle: Bottle, wine: URL) {
         initializingBottleID = bottle.id
+        let launcher = launcher(wine)
         Task {
             do {
                 try await Task.detached {
-                    try WineLauncher(wineBinary: wine).initializePrefix(bottle)
+                    try launcher.initializePrefix(bottle)
                 }.value
             } catch {
                 errorMessage = "Setting up the \"\(bottle.name)\" prefix failed: \(Self.message(for: error))"
@@ -118,7 +136,7 @@ final class AppModel: ObservableObject {
     /// Stops the bottle's Wine processes and deletes its folder.
     func deleteBottle(_ bottle: Bottle) {
         if let wine = try? runtime.wineBinary(for: bottle) {
-            try? WineLauncher(wineBinary: wine).shutdown(bottle)
+            try? launcher(wine).shutdown(bottle)
         }
         confirmingDelete = false
         do {
@@ -139,7 +157,7 @@ final class AppModel: ObservableObject {
         do {
             let wine = try runtime.wineBinary(for: bottle)
             let id = bottle.id
-            let process = try WineLauncher(wineBinary: wine).run(
+            let process = try launcher(wine).run(
                 exe: executable, arguments: arguments, in: bottle, onOutput: { _ in },
                 onExit: { _ in
                     Task { @MainActor in self.processExited(in: id) }
@@ -151,6 +169,22 @@ final class AppModel: ObservableObject {
         } catch {
             errorMessage = Self.message(for: error)
         }
+    }
+
+    // MARK: Log viewer
+
+    /// Which bottle's logs the log viewer sheet shows, and which run to open on.
+    struct LogViewerRequest: Identifiable {
+        let id = UUID()
+        let bottle: Bottle
+        let logID: RunLog.ID?
+    }
+
+    @Published var logViewer: LogViewerRequest?
+
+    func showLogs(for bottle: Bottle, program: RecentProgram? = nil) {
+        let log = program.flatMap { RunLog.latest(for: $0.exe, in: bottle) }
+        logViewer = LogViewerRequest(bottle: bottle, logID: log?.id)
     }
 
     // MARK: Running programs
@@ -173,8 +207,9 @@ final class AppModel: ObservableObject {
     /// Ends every Windows process in the bottle (wineserver -k), off the main thread.
     func stop(_ bottle: Bottle) {
         guard let wine = try? runtime.wineBinary(for: bottle) else { return }
+        let launcher = launcher(wine)
         Task.detached {
-            try? WineLauncher(wineBinary: wine).shutdown(bottle)
+            try? launcher.shutdown(bottle)
         }
     }
 

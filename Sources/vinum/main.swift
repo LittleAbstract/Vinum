@@ -168,6 +168,14 @@ do {
         check("legacy vinum.json decodes with runtime nil", decoded != nil && decoded?.runtime == nil)
         check("sha256(\"abc\")", sha256Hex(Data("abc".utf8))
             == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        var envBottle = made
+        var launcher = WineLauncher(wineBinary: URL(fileURLWithPath: "/nonexistent/wine64"))
+        launcher.extraEnvironment = ["WINEDEBUG": "-all", "WINEESYNC": "0"]
+        check("extra WINEDEBUG applied", launcher.environment(for: envBottle)["WINEDEBUG"] == "-all")
+        envBottle.env = ["WINEDEBUG": "warn+all", "WINEESYNC": "1"]
+        let layered = launcher.environment(for: envBottle)
+        check("bottle WINEDEBUG beats extra", layered["WINEDEBUG"] == "warn+all")
+        check("extra WINEESYNC=0 beats bottle WINEESYNC=1", layered["WINEESYNC"] == "0")
         print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)
 

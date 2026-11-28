@@ -13,13 +13,7 @@ struct RuntimesSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            Form {
-                ForEach(RuntimeCatalog.entries) { entry in
-                    row(for: entry)
-                }
-            }
-            .formStyle(.grouped)
-            .id(model.runtimesVersion)
+            RuntimeList()
 
             HStack {
                 Spacer()
@@ -31,6 +25,31 @@ struct RuntimesSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+    }
+
+}
+
+/// The catalog rows in their own form, for the runtimes sheet.
+struct RuntimeList: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            RuntimeRows()
+        }
+        .formStyle(.grouped)
+        .id(model.runtimesVersion)
+    }
+}
+
+/// The catalog rows with an Install button each, to place inside a Form (sheet and Settings).
+struct RuntimeRows: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        ForEach(RuntimeCatalog.entries) { entry in
+            row(for: entry)
+        }
     }
 
     @ViewBuilder

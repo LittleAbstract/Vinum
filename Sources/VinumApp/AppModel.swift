@@ -5,7 +5,12 @@ import VinumCore
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var bottles: [Bottle] = []
-    @Published var selectedID: Bottle.ID?
+    @Published var selectedID: Bottle.ID? {
+        didSet {
+            // Remember the selection by name, so the app reopens on the same bottle.
+            UserDefaults.standard.set(selectedBottle?.name, forKey: "vinum.selectedBottle")
+        }
+    }
     @Published var errorMessage: String?
     @Published private(set) var rosettaInstalled = true
     @Published private(set) var isInstallingRosetta = false
@@ -23,7 +28,12 @@ final class AppModel: ObservableObject {
     private var runningProcesses: [Process] = []
 
     init() {
+        // Read before refresh(): reloading clears an empty selection, which overwrites the saved name.
+        let saved = UserDefaults.standard.string(forKey: "vinum.selectedBottle")
         refresh()
+        if let name = saved {
+            selectedID = bottles.first { $0.name == name }?.id
+        }
     }
 
     var selectedBottle: Bottle? {
@@ -121,19 +131,78 @@ final class AppModel: ObservableObject {
     }
 
     /// Runs a Windows executable in the bottle. Shows an error instead of crashing when Wine or Rosetta is missing.
-    func run(executable: URL, in bottle: Bottle) {
+    func run(executable: URL, arguments: [String] = [], in bottle: Bottle) {
         guard rosettaInstalled else {
             errorMessage = "Rosetta 2 is not installed, so Windows apps cannot run. Install it first."
             return
         }
         do {
             let wine = try runtime.wineBinary(for: bottle)
-            let process = try WineLauncher(wineBinary: wine).run(exe: executable, in: bottle)
+            let id = bottle.id
+            let process = try WineLauncher(wineBinary: wine).run(
+                exe: executable, arguments: arguments, in: bottle, onOutput: { _ in },
+                onExit: { _ in
+                    Task { @MainActor in self.processExited(in: id) }
+                })
             runningProcesses.removeAll { !$0.isRunning }
             runningProcesses.append(process)
+            runningCounts[id, default: 0] += 1
+            logsVersion += 1
         } catch {
             errorMessage = Self.message(for: error)
         }
+    }
+
+    // MARK: Running programs
+
+    /// Programs Vinum started that are still running, per bottle.
+    @Published private(set) var runningCounts: [Bottle.ID: Int] = [:]
+    /// Bumped when a run starts or ends, so views re-read the recent-programs list.
+    @Published private(set) var logsVersion = 0
+
+    func isRunning(_ bottle: Bottle) -> Bool {
+        (runningCounts[bottle.id] ?? 0) > 0
+    }
+
+    private func processExited(in id: Bottle.ID) {
+        let remaining = (runningCounts[id] ?? 1) - 1
+        runningCounts[id] = remaining > 0 ? remaining : nil
+        logsVersion += 1
+    }
+
+    /// Ends every Windows process in the bottle (wineserver -k), off the main thread.
+    func stop(_ bottle: Bottle) {
+        guard let wine = try? runtime.wineBinary(for: bottle) else { return }
+        Task.detached {
+            try? WineLauncher(wineBinary: wine).shutdown(bottle)
+        }
+    }
+
+    func recentPrograms(for bottle: Bottle) -> [RecentProgram] {
+        _ = logsVersion
+        return RecentProgram.list(for: bottle)
+    }
+
+    // MARK: Display names
+
+    /// A readable name for a runtime folder: the catalog title when Vinum knows it.
+    func runtimeTitle(_ id: String) -> String {
+        RuntimeCatalog.entry(id: id)?.title ?? id
+    }
+
+    /// What a bottle actually runs on, including what "Default" resolves to.
+    func runtimeTitle(for bottle: Bottle, short: Bool = false) -> String {
+        func title(_ id: String) -> String {
+            guard let entry = RuntimeCatalog.entry(id: id) else { return id }
+            return short ? entry.shortTitle : entry.title
+        }
+        if let id = bottle.runtime { return title(id) }
+        if bottle.backend == .d3dMetal { return short ? "GPTK" : "Game Porting Toolkit Wine" }
+        guard let wine = try? runtime.activeWineBinary(),
+              let id = installedRuntimes.first(where: { wine.path.contains("/Runtimes/\($0)/") }) else {
+            return "No runtime installed"
+        }
+        return title(id)
     }
 
     /// Installs Rosetta 2 off the main thread. Needs an administrator.

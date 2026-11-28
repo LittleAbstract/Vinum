@@ -14,20 +14,19 @@ struct ContentView: View {
             }
             NavigationSplitView {
                 List(selection: $model.selectedID) {
-                    ForEach(model.bottles) { bottle in
-                        Label(bottle.name, systemImage: "wineglass")
-                            .tag(bottle.id)
+                    Section("Bottles") {
+                        ForEach(model.bottles) { bottle in
+                            BottleRow(bottle: bottle)
+                                .tag(bottle.id)
+                        }
                     }
                 }
-                .navigationTitle("Bottles")
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             } detail: {
                 if let bottle = model.selectedBottle {
                     BottleDetailView(bottle: bottle)
                 } else {
-                    Text(model.bottles.isEmpty ? "No bottles yet. Click New bottle to create one." : "Select a bottle.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    EmptyDetail()
                 }
             }
             .toolbar {
@@ -55,6 +54,67 @@ struct ContentView: View {
         .sheet(isPresented: $model.showingRuntimes) {
             RuntimesSheet()
         }
+    }
+}
+
+private struct BottleRow: View {
+    @EnvironmentObject private var model: AppModel
+    let bottle: Bottle
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wineglass.fill")
+                .foregroundStyle(bottle.backend.tint)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bottle.name)
+                    .lineLimit(1)
+                Text("\(bottle.backend.shortName), \(model.runtimeTitle(for: bottle, short: true))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if model.isRunning(bottle) {
+                Circle()
+                    .fill(.green)
+                    .frame(width: 7, height: 7)
+                    .help("A program is running")
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Shown when no bottle is selected. With no bottles at all, it explains what one is.
+private struct EmptyDetail: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 96, height: 96)
+            if model.bottles.isEmpty {
+                Text("Make your first bottle")
+                    .font(.system(size: 22, weight: .semibold, design: .serif))
+                Text("A bottle is a separate Windows setup. Give each game or app its own, so their settings never clash.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 340)
+                Button("New bottle") {
+                    model.openNewBottleSheet()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.claret)
+                .controlSize(.large)
+            } else {
+                Text("Choose a bottle to run a program in it.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

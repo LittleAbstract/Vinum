@@ -7,91 +7,204 @@ struct BottleDetailView: View {
     @EnvironmentObject private var model: AppModel
     let bottle: Bottle
 
+    private var isSettingUp: Bool { model.initializingBottleID == bottle.id }
+    private var isRunning: Bool { model.isRunning(bottle) }
+
     var body: some View {
-        Form {
-            if model.initializingBottleID == bottle.id {
-                Section {
-                    Label("Setting up the Windows prefix. This takes a few minutes the first time.", systemImage: "hourglass")
-                }
+        VStack(spacing: 0) {
+            BottleLabel(
+                name: bottle.name,
+                runtime: model.runtimeTitle(for: bottle),
+                graphics: "\(bottle.backend.displayName) graphics"
+            ) {
+                labelActions
             }
+            .padding([.horizontal, .top], 20)
 
-            Section {
-                LabeledContent("Name", value: bottle.name)
-                Picker("Graphics backend", selection: Binding(
-                    get: { bottle.backend },
-                    set: { model.setBackend($0, for: bottle) }
-                )) {
-                    ForEach(Bottle.Backend.allCases, id: \.self) { backend in
-                        Text(backend.displayName).tag(backend)
-                    }
-                }
-                .disabled(model.initializingBottleID == bottle.id)
-                Picker("Wine runtime", selection: Binding(
-                    get: { bottle.runtime ?? "" },
-                    set: { model.setRuntime($0.isEmpty ? nil : $0, for: bottle) }
-                )) {
-                    Text("Default").tag("")
-                    ForEach(model.installedRuntimes, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .disabled(model.initializingBottleID == bottle.id)
-                if bottle.backend == .dxvk {
-                    folderRow(
-                        title: "DXVK folder",
-                        path: model.dxvkFolder,
-                        choose: { model.dxvkFolder = pickFolder(title: "Choose the DXVK folder (contains x64 and x32)") }
-                    )
-                }
-                if bottle.backend == .d3dMetal {
-                    LabeledContent("D3DMetal") {
-                        Text(gptkInstalled
-                             ? "Ready (Game Porting Toolkit)"
-                             : "Not installed: brew install --cask gcenx/wine/game-porting-toolkit")
-                            .foregroundStyle(gptkInstalled ? .primary : .secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-                LabeledContent("Windows version", value: bottle.windowsVersion)
-                LabeledContent("Prefix path") {
-                    Text(bottle.prefixPath.path)
-                        .textSelection(.enabled)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                }
+            Form {
+                recentSection
+                settingsSection
+                filesSection
             }
-
-            Section {
-                HStack {
-                    Button("Run .exe…") {
-                        runExecutable()
-                    }
-                    .disabled(model.initializingBottleID == bottle.id)
-                    Spacer()
-                    Button("Delete bottle", role: .destructive) {
-                        model.confirmingDelete = true
-                    }
-                }
-                Button("Show run logs") {
-                    showLogs()
-                }
-            }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
-        .padding()
         .navigationTitle(bottle.name)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let exe = urls.first(where: { ["exe", "msi"].contains($0.pathExtension.lowercased()) }),
+                  !isSettingUp else { return false }
+            model.run(executable: exe, in: bottle)
+            return true
+        }
         .confirmationDialog(
             "Delete \"\(bottle.name)\"?",
             isPresented: $model.confirmingDelete,
             titleVisibility: .visible
         ) {
-            Button("Delete", role: .destructive) {
+            Button("Delete bottle", role: .destructive) {
                 model.deleteBottle(bottle)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes the bottle and its prefix folder. It cannot be undone.")
+            Text("This deletes the bottle's Windows drive and everything installed in it. It cannot be undone.")
         }
+    }
+
+    // MARK: Label
+
+    @ViewBuilder
+    private var labelActions: some View {
+        HStack(spacing: 12) {
+            Button {
+                chooseAndRun()
+            } label: {
+                Label("Run program…", systemImage: "play.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Palette.claret)
+            .disabled(isSettingUp)
+
+            if isRunning {
+                Button("Stop all") {
+                    model.stop(bottle)
+                }
+                .help("Quit every Windows program in this bottle")
+                Label("Running", systemImage: "circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(Palette.glass)
+                    .imageScale(.small)
+            } else if isSettingUp {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Setting up Windows. The first time takes a few minutes.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("or drop an .exe here")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Sections
+
+    private var recentSection: some View {
+        Section("Recent programs") {
+            let programs = model.recentPrograms(for: bottle)
+            if programs.isEmpty {
+                Text("Programs you run in this bottle show up here.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(programs) { program in
+                HStack(spacing: 10) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: program.exe.path))
+                        .resizable()
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(program.exe.deletingPathExtension().lastPathComponent)
+                        Text(subtitle(for: program))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button("Run") {
+                        model.run(executable: program.exe, arguments: program.arguments, in: bottle)
+                    }
+                    .disabled(isSettingUp)
+                }
+                .contextMenu {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([program.exe])
+                    }
+                }
+            }
+        }
+    }
+
+    private var settingsSection: some View {
+        Section("Settings") {
+            Picker("Graphics", selection: Binding(
+                get: { bottle.backend },
+                set: { model.setBackend($0, for: bottle) }
+            )) {
+                ForEach(Bottle.Backend.allCases, id: \.self) { backend in
+                    Text(backend.displayName).tag(backend)
+                }
+            }
+            .disabled(isSettingUp || isRunning)
+
+            Picker("Wine runtime", selection: Binding(
+                get: { bottle.runtime ?? "" },
+                set: { model.setRuntime($0.isEmpty ? nil : $0, for: bottle) }
+            )) {
+                Text("Default").tag("")
+                ForEach(model.installedRuntimes, id: \.self) { id in
+                    Text(model.runtimeTitle(id)).tag(id)
+                }
+            }
+            .disabled(isSettingUp || isRunning)
+
+            if bottle.backend == .dxvk {
+                LabeledContent("DXVK folder") {
+                    HStack {
+                        Text(model.dxvkFolder?.lastPathComponent ?? "Not set")
+                            .foregroundStyle(model.dxvkFolder == nil ? .secondary : .primary)
+                        Button("Choose…") {
+                            model.dxvkFolder = pickFolder(title: "Choose the DXVK folder (it contains x64 and x32)")
+                        }
+                    }
+                }
+            }
+            if bottle.backend == .d3dMetal {
+                LabeledContent("D3DMetal") {
+                    Text(gptkInstalled
+                         ? "Ready (Game Porting Toolkit)"
+                         : "Not installed: brew install --cask gcenx/wine/game-porting-toolkit")
+                        .foregroundStyle(gptkInstalled ? .primary : .secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            LabeledContent("Windows version", value: windowsVersionName)
+        }
+    }
+
+    private var filesSection: some View {
+        Section("Files") {
+            LabeledContent("Windows drive") {
+                Button("Show C: drive") {
+                    NSWorkspace.shared.open(bottle.prefixPath.appendingPathComponent("drive_c", isDirectory: true))
+                }
+            }
+            LabeledContent("Run logs") {
+                Button("Show logs") {
+                    showLogs()
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Delete bottle…", role: .destructive) {
+                    model.confirmingDelete = true
+                }
+                .disabled(isRunning)
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private func subtitle(for program: RecentProgram) -> String {
+        let when = program.lastRun.formatted(.relative(presentation: .named))
+        let args = program.arguments.isEmpty ? "" : "  \(program.arguments.joined(separator: " "))"
+        return "Last run \(when)\(args)"
+    }
+
+    /// Wine's version codes (win10, win7, …) as people say them.
+    private var windowsVersionName: String {
+        let names = ["win11": "Windows 11", "win10": "Windows 10", "win81": "Windows 8.1",
+                     "win8": "Windows 8", "win7": "Windows 7", "winxp": "Windows XP"]
+        return names[bottle.windowsVersion] ?? bottle.windowsVersion
     }
 
     private var gptkInstalled: Bool {
@@ -106,16 +219,6 @@ struct BottleDetailView: View {
         NSWorkspace.shared.open(folder)
     }
 
-    private func folderRow(title: String, path: URL?, choose: @escaping () -> Void) -> some View {
-        LabeledContent(title) {
-            HStack {
-                Text(path?.lastPathComponent ?? "Not set")
-                    .foregroundStyle(path == nil ? .secondary : .primary)
-                Button("Choose…", action: choose)
-            }
-        }
-    }
-
     private func pickFolder(title: String) -> URL? {
         let panel = NSOpenPanel()
         panel.title = title
@@ -125,7 +228,7 @@ struct BottleDetailView: View {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    private func runExecutable() {
+    private func chooseAndRun() {
         let panel = NSOpenPanel()
         panel.title = "Choose a Windows program"
         panel.canChooseFiles = true

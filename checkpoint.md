@@ -109,3 +109,15 @@ Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <n
 5. M4: winetricks (vcredist, dotnet, fonts), a log viewer, `.exe` file association from Finder, and polish.
 6. ~~Replace the deprecated `allowedFileTypes`~~ done.
 7. Initialize git and commit once the user asks for it.
+
+## UI and icon (2026-11-28)
+
+- **App icon:** `scripts/make-icon.swift` draws `Resources/AppIcon-1024.png`: a green glass bottle on a claret tile, with a paper label showing a window frame. `make-app.sh` turns it into `AppIcon.icns`.
+- **Bottle page:** opens with a wine-label header (New York serif name, foil rule, the runtime and graphics it runs on). It has:
+  - a Run program button, plus drag-and-drop of `.exe`/`.msi` onto the page
+  - a running indicator and a Stop all button (`wineserver -k`)
+  - Recent programs, read from the run-log headers (`RecentProgram`), with Run again
+  - Settings
+  - Files: show the C: drive, show logs, delete
+- **Sidebar:** each row has a glass icon tinted by backend, a short runtime name, and a green dot while a program runs. The app reopens on the last selected bottle.
+- **Palette** (`Sources/VinumApp/Theme.swift`): claret #6B1F3A, cellar #3E0F22, glass #2F5D50, paper #EFE6D2, foil #A8842F.

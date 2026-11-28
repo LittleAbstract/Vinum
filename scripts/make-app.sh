@@ -13,6 +13,15 @@ rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp ".build/release/VinumApp" "$CONTENTS/MacOS/Vinum"
 
+# App icon: Resources/AppIcon-1024.png (drawn by scripts/make-icon.swift) -> AppIcon.icns
+ICONSET="build/AppIcon.iconset"
+rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+for px in 16 32 128 256 512; do
+    sips -z $px $px Resources/AppIcon-1024.png --out "$ICONSET/icon_${px}x${px}.png" >/dev/null
+    sips -z $((px * 2)) $((px * 2)) Resources/AppIcon-1024.png --out "$ICONSET/icon_${px}x${px}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
+
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -24,6 +33,8 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <string>Vinum</string>
     <key>CFBundleIdentifier</key>
     <string>com.example.vinum</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>Vinum</string>
     <key>CFBundlePackageType</key>

@@ -48,7 +48,8 @@ public struct WineLauncher {
         exe: URL,
         arguments: [String] = [],
         in bottle: Bottle,
-        onOutput: @escaping (String) -> Void = { print($0, terminator: "") }
+        onOutput: @escaping (String) -> Void = { print($0, terminator: "") },
+        onExit: @escaping (Int32) -> Void = { _ in }
     ) throws -> Process {
         // Pass the exe straight to wine, not through `start /unix`: `start` puts console programs in
         // their own console, so their stdout never reaches the pipe we read.
@@ -88,6 +89,7 @@ public struct WineLauncher {
             pipe.fileHandleForReading.readabilityHandler = nil
             logFile.write(Data("\nexited with status \(finished.terminationStatus) at \(Date())\n".utf8))
             try? logFile.close()
+            onExit(finished.terminationStatus)
         }
         try process.run()
         return process

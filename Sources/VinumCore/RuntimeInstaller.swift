@@ -14,6 +14,8 @@ public struct RuntimeCatalogEntry: Identifiable, Sendable {
     /// The runtime folder name under Runtimes/, which is also what bottles store.
     public let id: String
     public let title: String
+    /// A compact name for tight spaces such as the sidebar.
+    public let shortTitle: String
     public let summary: String
     public let url: URL
     /// Lowercase hex SHA-256 of the archive, from the GitHub release's digest.
@@ -29,6 +31,7 @@ public enum RuntimeCatalog {
         RuntimeCatalogEntry(
             id: "11.21-staging",
             title: "Wine Staging 11.21",
+            shortTitle: "Staging 11.21",
             summary: "Gcenx's build of Wine Staging. The default runtime for most apps.",
             url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.21/wine-staging-11.21-osx64.tar.xz")!,
             sha256: "d7bcd5abf4df27aae397a7898aef074fea4a2e0b51e0a55aa9659517bbf9d452",
@@ -38,6 +41,7 @@ public enum RuntimeCatalog {
         RuntimeCatalogEntry(
             id: "crossover-24.0.7-oss",
             title: "CrossOver Wine 24.0.7 (open source)",
+            shortTitle: "CrossOver 24",
             summary: "Open-source build of CodeWeavers' CrossOver Wine (Wine 9.0), from the Sikarugir project. Runs some older 32-bit games that crash on Wine Staging.",
             url: URL(string: "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineCX24.0.7_7.tar.xz")!,
             sha256: "203f9e9fd6c2cc77e6525d798a434ced326145db34a356355e05659d3445fd1c",

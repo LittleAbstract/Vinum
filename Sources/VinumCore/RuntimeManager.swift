@@ -5,8 +5,14 @@ public func sha256Hex(_ data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
-/// Finds and installs Wine runtimes under `~/Library/Application Support/Vinum/Runtimes`.
+/// Finds Wine runtimes under `~/Library/Application Support/Vinum/Runtimes`.
 /// Runtimes are not bundled. The user downloads one, or places one there by hand.
+///
+/// Each subfolder is one runtime, named by the folder:
+/// - Folders named like a Wine version (starting with a digit, e.g. `11.21-staging`) are candidates
+///   for the default runtime; the newest one wins.
+/// - Other folders (e.g. `crossover-26.3`) are used only when a bottle selects them by name, so
+///   installing one never changes what existing bottles run on.
 public struct RuntimeManager {
     public let root: URL
 
@@ -25,8 +31,44 @@ public struct RuntimeManager {
     public static let gptkWineRoot = URL(
         fileURLWithPath: "/Applications/Game Porting Toolkit.app/Contents/Resources/wine", isDirectory: true)
 
+    /// Places a Wine binary can sit inside a runtime folder, in the order they are tried.
+    private static let binaryCandidates = [
+        "Wine Staging.app/Contents/Resources/wine/bin/wine",
+        "Wine Staging.app/Contents/Resources/wine/bin/wine64",
+        "bin/wine64",
+        "bin/wine",
+    ]
+
+    /// The Wine binary inside one runtime folder, or nil if it has none.
+    private func binary(inRuntime name: String) -> URL? {
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        return Self.binaryCandidates
+            .map { folder.appendingPathComponent($0) }
+            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /// Names of installed runtimes (folders that contain a Wine binary), sorted.
+    public func installedRuntimes() -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.filter { binary(inRuntime: $0) != nil }.sorted()
+    }
+
+    /// The Wine binary for a bottle. A runtime the bottle names wins; otherwise the backend decides
+    /// (D3DMetal uses GPTK, everything else uses the default runtime).
+    public func wineBinary(for bottle: Bottle) throws -> URL {
+        guard let name = bottle.runtime else { return try wineBinary(for: bottle.backend) }
+        guard bottle.backend != .d3dMetal else {
+            throw VinumError.runtimeMissing(
+                "D3DMetal only works on the Game Porting Toolkit runtime. Set this bottle's runtime back to default, or pick another backend.")
+        }
+        guard let url = binary(inRuntime: name) else {
+            throw VinumError.runtimeMissing("runtime '\(name)' has no Wine binary under \(root.path)")
+        }
+        return url
+    }
+
     /// The Wine binary to run for a backend. D3DMetal uses the GPTK runtime; DXVK and WineD3D use
-    /// the newest runtime under `root`.
+    /// the default runtime under `root`.
     public func wineBinary(for backend: Bottle.Backend) throws -> URL {
         guard backend == .d3dMetal else { return try activeWineBinary() }
         let gptk = Self.gptkWineRoot.appendingPathComponent("bin/wine64")
@@ -37,24 +79,13 @@ public struct RuntimeManager {
         return gptk
     }
 
-    /// Returns the `wine64` binary of the newest installed runtime, or throws if none exists.
+    /// The default runtime's Wine binary: the newest version-named folder (see the type docs).
     public func activeWineBinary() throws -> URL {
-        let fm = FileManager.default
-        let versions = (try? fm.contentsOfDirectory(atPath: root.path)) ?? []
-        for version in versions.sorted(by: >) {
-            // Gcenx builds ship as "Wine Staging.app" with a `wine` binary; older layouts use wine64.
-            let candidates = [
-                "Wine Staging.app/Contents/Resources/wine/bin/wine",
-                "Wine Staging.app/Contents/Resources/wine/bin/wine64",
-                "bin/wine",
-                "bin/wine64",
-            ]
-            for relative in candidates {
-                let url = root.appendingPathComponent(version).appendingPathComponent(relative)
-                if fm.isExecutableFile(atPath: url.path) { return url }
-            }
+        let versioned = installedRuntimes().filter { $0.first?.isNumber == true }
+        for name in versioned.sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }) {
+            if let url = binary(inRuntime: name) { return url }
         }
-        throw VinumError.runtimeMissing("no wine64 under \(root.path). Install a Wine build there first.")
+        throw VinumError.runtimeMissing("no version-named Wine runtime under \(root.path). Install a Wine build there first.")
     }
 
     /// Checks that a SHA-256 digest matches the expected value (lowercase hex).

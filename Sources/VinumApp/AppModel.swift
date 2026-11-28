@@ -79,7 +79,7 @@ final class AppModel: ObservableObject {
             let bottle = try store.create(name: trimmed, backend: backend)
             reloadBottles()
             selectedID = bottle.id
-            if let wine = try? runtime.wineBinary(for: bottle.backend) {
+            if let wine = try? runtime.wineBinary(for: bottle) {
                 initializePrefix(bottle, wine: wine)
             }
             return bottle
@@ -107,7 +107,7 @@ final class AppModel: ObservableObject {
 
     /// Stops the bottle's Wine processes and deletes its folder.
     func deleteBottle(_ bottle: Bottle) {
-        if let wine = try? runtime.wineBinary(for: bottle.backend) {
+        if let wine = try? runtime.wineBinary(for: bottle) {
             try? WineLauncher(wineBinary: wine).shutdown(bottle)
         }
         confirmingDelete = false
@@ -127,7 +127,7 @@ final class AppModel: ObservableObject {
             return
         }
         do {
-            let wine = try runtime.wineBinary(for: bottle.backend)
+            let wine = try runtime.wineBinary(for: bottle)
             let process = try WineLauncher(wineBinary: wine).run(exe: executable, in: bottle)
             runningProcesses.removeAll { !$0.isRunning }
             runningProcesses.append(process)
@@ -160,11 +160,32 @@ final class AppModel: ObservableObject {
 
     private static let dxvkKey = "vinum.dxvkFolder"
 
+    /// Runtime folder names under Runtimes/, for the runtime picker.
+    var installedRuntimes: [String] { runtime.installedRuntimes() }
+
+    /// Pins a bottle to a runtime (nil = default rule), saves it, and re-runs prefix setup,
+    /// since a prefix must be updated whenever the Wine version under it changes.
+    func setRuntime(_ name: String?, for bottle: Bottle) {
+        var updated = bottle
+        updated.runtime = name
+        do {
+            let wine = try runtime.wineBinary(for: updated)
+            try store.save(updated)
+            reloadBottles()
+            initializePrefix(updated, wine: wine)
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+
     /// Switches a bottle's graphics backend: copies the DLLs into the prefix and saves the choice.
     func setBackend(_ backend: Bottle.Backend, for bottle: Bottle) {
         do {
-            // The backend's runtime provides the builtin DLLs the installer restores.
-            let wine = try runtime.wineBinary(for: backend)
+            // The runtime this bottle will use with the new backend provides the builtin DLLs
+            // the installer restores.
+            var candidate = bottle
+            candidate.backend = backend
+            let wine = try runtime.wineBinary(for: candidate)
             let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("lib/wine", isDirectory: true)
             let gptkDefault = RuntimeManager.gptkWineRoot.appendingPathComponent("lib/wine/x86_64-windows", isDirectory: true)

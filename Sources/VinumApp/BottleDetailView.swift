@@ -26,6 +26,16 @@ struct BottleDetailView: View {
                     }
                 }
                 .disabled(model.initializingBottleID == bottle.id)
+                Picker("Wine runtime", selection: Binding(
+                    get: { bottle.runtime ?? "" },
+                    set: { model.setRuntime($0.isEmpty ? nil : $0, for: bottle) }
+                )) {
+                    Text("Default").tag("")
+                    ForEach(model.installedRuntimes, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .disabled(model.initializingBottleID == bottle.id)
                 if bottle.backend == .dxvk {
                     folderRow(
                         title: "DXVK folder",

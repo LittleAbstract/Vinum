@@ -29,9 +29,41 @@ do {
         let bottle = try store.create(name: args[2])
         print("Created bottle '\(bottle.name)' at \(bottle.prefixPath.deletingLastPathComponent().path)")
 
+    case "bottle" where args.count >= 3 && args[1] == "init":
+        // Creates or updates the prefix with the bottle's own runtime (wineboot -u).
+        let bottle = try store.load(named: args[2])
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle)
+        print("Initializing '\(bottle.name)' with \(wine.path) ...")
+        try WineLauncher(wineBinary: wine).initializePrefix(bottle)
+        print("Prefix ready.")
+
+    case "runtimes":
+        let manager = RuntimeManager(root: RuntimeManager.defaultRoot)
+        let defaultPath = try? manager.activeWineBinary().path
+        for name in manager.installedRuntimes() {
+            let isDefault = defaultPath?.contains("/Runtimes/\(name)/") == true
+            print(isDefault ? "\(name)  (default)" : name)
+        }
+
+    case "runtime" where args.count >= 3:
+        // vinum runtime <bottle> <name|default>: pins the bottle to a runtime, or back to the default rule.
+        var bottle = try store.load(named: args[1])
+        let manager = RuntimeManager(root: RuntimeManager.defaultRoot)
+        if args[2] == "default" {
+            bottle.runtime = nil
+        } else {
+            guard manager.installedRuntimes().contains(args[2]) else {
+                fail("no runtime '\(args[2])'; installed: \(manager.installedRuntimes().joined(separator: ", "))")
+            }
+            bottle.runtime = args[2]
+        }
+        _ = try manager.wineBinary(for: bottle) // fails early on D3DMetal + named runtime
+        try store.save(bottle)
+        print("Runtime for '\(bottle.name)' set to \(bottle.runtime ?? "default"). Run: vinum bottle init \"\(bottle.name)\"")
+
     case "run" where args.count >= 3:
         let bottle = try store.load(named: args[1])
-        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle.backend)
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle)
         let exe = URL(fileURLWithPath: args[2])
         guard FileManager.default.fileExists(atPath: exe.path) else { fail("no such file: \(exe.path)") }
         // Anything after the exe is passed to the program, e.g. Unity's -force-d3d9.
@@ -49,7 +81,9 @@ do {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return URL(fileURLWithPath: args[i + 1])
         }
-        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: backend)
+        var candidate = bottle
+        candidate.backend = backend
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: candidate)
         let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("lib/wine", isDirectory: true)
         // D3DMetal DLLs default to the GPTK runtime's own copies, which match its Wine version.
@@ -85,13 +119,26 @@ do {
         check("bottle save/load round-trip", try temp.load(named: "games") == made)
         check("bottle list finds it", try temp.list().map(\.name) == ["games"])
         check("prefix folder exists", FileManager.default.fileExists(atPath: made.prefixPath.path))
+        // A vinum.json written before the runtime field existed must still load, with runtime nil.
+        let legacy = """
+        {"backend":"dxvk","env":{},"id":"1C8954F5-A441-45AE-A1E1-196FA6514B83","name":"old",
+         "prefixPath":"file:///tmp/old/prefix/","windowsVersion":"win10"}
+        """
+        let decoded = try? JSONDecoder().decode(Bottle.self, from: Data(legacy.utf8))
+        check("legacy vinum.json decodes with runtime nil", decoded != nil && decoded?.runtime == nil)
         check("sha256(\"abc\")", sha256Hex(Data("abc".utf8))
             == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)
 
     default:
-        fail("usage: vinum doctor | selftest | bottle create <name> | run <bottle> <exe>")
+        fail("""
+        usage: vinum doctor | selftest | runtimes
+               vinum bottle create <name> | bottle init <bottle>
+               vinum runtime <bottle> <name|default>
+               vinum backend <bottle> <dxvk|wined3d|d3dMetal> [--dxvk DIR]
+               vinum run <bottle> <exe> [args...] | logs <bottle> [lines]
+        """)
     }
 } catch {
     fail("error: \(error)")

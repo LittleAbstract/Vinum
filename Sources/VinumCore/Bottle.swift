@@ -14,6 +14,10 @@ public struct Bottle: Codable, Equatable, Identifiable {
     public var backend: Backend
     public var env: [String: String]       // extra environment, e.g. WINEESYNC=1
     public var prefixPath: URL             // the WINEPREFIX folder
+    /// Runtime folder name under Runtimes/ (e.g. "crossover-26.3"). nil means the default rule:
+    /// D3DMetal uses GPTK, everything else the default runtime. Optional, so older vinum.json
+    /// files without this key still decode.
+    public var runtime: String?
 
     public init(
         id: UUID = UUID(),

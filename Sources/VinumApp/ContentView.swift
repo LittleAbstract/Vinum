@@ -28,6 +28,9 @@ struct ContentView: View {
                     EmptyDetail()
                 }
             }
+            // No separate title-bar band over the detail column: it overhung the sidebar
+            // divider by a couple of points and clashed with the page colour below it.
+            .toolbarBackground(.hidden, for: .windowToolbar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if !model.rosettaInstalled {

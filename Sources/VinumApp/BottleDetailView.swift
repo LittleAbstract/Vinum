@@ -19,7 +19,9 @@ struct BottleDetailView: View {
             ) {
                 labelActions
             }
-            .padding([.horizontal, .top], 20)
+            // Matches the grouped Form's section inset, so the label lines up with the sections.
+            .padding(.horizontal, 47)
+            .padding(.top, 20)
 
             Form {
                 recentSection

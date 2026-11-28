@@ -33,6 +33,7 @@ do {
         let bottle = try store.load(named: args[1])
         let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle.backend)
         let exe = URL(fileURLWithPath: args[2])
+        guard FileManager.default.fileExists(atPath: exe.path) else { fail("no such file: \(exe.path)") }
         let process = try WineLauncher(wineBinary: wine).run(exe: exe, in: bottle)
         process.waitUntilExit()
         exit(process.terminationStatus)
@@ -40,7 +41,9 @@ do {
     case "backend" where args.count >= 3:
         // vinum backend <bottle> <dxvk|d3dmetal|wined3d> [--dxvk <dir>] [--d3dmetal <dir>]
         var bottle = try store.load(named: args[1])
-        guard let backend = Bottle.Backend(rawValue: args[2]) else { fail("unknown backend \(args[2])") }
+        guard let backend = Bottle.Backend.allCases.first(where: { $0.rawValue.lowercased() == args[2].lowercased() }) else {
+            fail("unknown backend \(args[2]); use one of: \(Bottle.Backend.allCases.map(\.rawValue).joined(separator: ", "))")
+        }
         func option(_ flag: String) -> URL? {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return URL(fileURLWithPath: args[i + 1])

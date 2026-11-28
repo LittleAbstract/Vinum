@@ -54,6 +54,7 @@ struct BottleDetailView: View {
                     Button("Run .exe…") {
                         runExecutable()
                     }
+                    .disabled(model.initializingBottleID == bottle.id)
                     Spacer()
                     Button("Delete bottle", role: .destructive) {
                         model.confirmingDelete = true

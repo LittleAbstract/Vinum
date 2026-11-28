@@ -66,6 +66,23 @@ samples/d3d11-clear/           main.c + Makefile, D3D11 test program (builds wit
 - **Launch from `vinum run` vs. the app:** the app's Run button calls `WineLauncher.run` directly, so it gets the same env as the CLI. It has not been tested end to end.
 - **Not a git repo, nothing committed.**
 
+## Closed (2026-11-28)
+
+- D3D11 blue render: confirmed by the user on screen.
+- D3DMetal: tested on the `gptk` bottle (see above).
+- Git: repo initialized, two commits (`7540697`, `faf6380`).
+- Run button is disabled while a prefix is being set up.
+- CLI backend names are case-insensitive. `vinum run` checks that the exe exists first.
+- Evaluation DMG detached.
+
+## Still open
+
+- Git author name is a placeholder ("Vinum Developer"). Needs the user's name if they want it changed.
+- App click-through by hand, including Rosetta install and D3DMetal bottles.
+- DXVK: the app needs a folder chosen by hand. No download flow.
+- M4: winetricks, a log viewer, and `.exe` file association (the Info.plist declares it, but Finder hasn't been tested).
+- The IDE shows stale SourceKit errors for `RuntimeManager.wineBinary` and `gptkWineRoot`. `swift build` passes.
+
 ## Next steps
 
 1. Visually confirm the D3D11 sample renders (enable screen recording for the terminal, then retake the screenshot).

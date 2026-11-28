@@ -47,7 +47,12 @@ samples/d3d11-clear/           main.c + Makefile, D3D11 test program (builds wit
 
 - **Rendered output:** the sample's blue clear color is not confirmed. Screenshots failed (`could not create image from display`), so screen-recording permission is needed for the terminal.
 - **App click-through:** the app's backend picker and Run button have been built and launched, but not clicked through by hand.
-- **D3DMetal:** not tested. The DLL layout in `GraphicsBackend.swift` is a guess and must be checked against a real GPTK install (needs Apple's licence; the user supplies it).
+- **D3DMetal, now tested (2026-11-28):** the `gptk` test bottle runs `d3d11-clear.exe` on D3DMetal. Adapter name is `AMD Compatibility Mode`, and no MoltenVK appears in the log.
+  - Runtime: Gcenx `game-porting-toolkit` 3.0 cask, Wine 7.7 (GPTK 1.1), at `/Applications/Game Porting Toolkit.app/Contents/Resources/wine`. Installed with `brew trust gcenx/wine` and then `brew install --cask gcenx/wine/game-porting-toolkit`. The `--no-quarantine` flag is not supported by this Homebrew.
+  - Apple's evaluation DMG is mounted read-only at `scratchpad/gptk-mount`. Its D3DMetal files are at `redist/lib/external/D3DMetal.framework`. The GPTK runtime already has the same files.
+  - `RuntimeManager.wineBinary(for:)` picks the GPTK runtime for D3DMetal and the Gcenx runtime for everything else. Vinum's app and CLI use it.
+  - `GraphicsBackendInstaller` defaults the D3DMetal DLLs to the GPTK runtime's `lib/wine/x86_64-windows`.
+  - The CLI matches backend names exactly: `dxvk`, `wined3d`, and `d3dMetal` (camel case).
 - **D3D9 and DXGI:** the DXVK 1.10.3 repack ships no `dxgi.dll` or `d3d9.dll`, so Wine's builtin DXGI runs alongside DXVK. Check whether a newer DXVK-macOS build is needed.
 
 ## Gaps and known issues

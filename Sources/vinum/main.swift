@@ -31,7 +31,7 @@ do {
 
     case "run" where args.count >= 3:
         let bottle = try store.load(named: args[1])
-        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).activeWineBinary()
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle.backend)
         let exe = URL(fileURLWithPath: args[2])
         let process = try WineLauncher(wineBinary: wine).run(exe: exe, in: bottle)
         process.waitUntilExit()
@@ -45,11 +45,14 @@ do {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return URL(fileURLWithPath: args[i + 1])
         }
-        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).activeWineBinary()
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: backend)
         let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("lib/wine", isDirectory: true)
+        // D3DMetal DLLs default to the GPTK runtime's own copies, which match its Wine version.
+        let d3dMetalDefault = RuntimeManager.gptkWineRoot.appendingPathComponent("lib/wine/x86_64-windows", isDirectory: true)
         try GraphicsBackendInstaller.apply(
-            backend, to: bottle, dxvkRoot: option("--dxvk"), d3dMetalRoot: option("--d3dmetal"), wineLibRoot: wineLib)
+            backend, to: bottle, dxvkRoot: option("--dxvk"),
+            d3dMetalRoot: option("--d3dmetal") ?? d3dMetalDefault, wineLibRoot: wineLib)
         bottle.backend = backend
         try store.save(bottle)
         print("Backend set to \(backend.rawValue) for '\(bottle.name)'")

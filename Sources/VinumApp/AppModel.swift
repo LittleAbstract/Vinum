@@ -79,7 +79,7 @@ final class AppModel: ObservableObject {
             let bottle = try store.create(name: trimmed, backend: backend)
             reloadBottles()
             selectedID = bottle.id
-            if let wine = wineBinary ?? resolveWine() {
+            if let wine = try? runtime.wineBinary(for: bottle.backend) {
                 initializePrefix(bottle, wine: wine)
             }
             return bottle
@@ -107,7 +107,7 @@ final class AppModel: ObservableObject {
 
     /// Stops the bottle's Wine processes and deletes its folder.
     func deleteBottle(_ bottle: Bottle) {
-        if let wine = wineBinary {
+        if let wine = try? runtime.wineBinary(for: bottle.backend) {
             try? WineLauncher(wineBinary: wine).shutdown(bottle)
         }
         confirmingDelete = false
@@ -126,8 +126,8 @@ final class AppModel: ObservableObject {
             errorMessage = "Rosetta 2 is not installed, so Windows apps cannot run. Install it first."
             return
         }
-        guard let wine = wineBinary ?? resolveWine() else { return }
         do {
+            let wine = try runtime.wineBinary(for: bottle.backend)
             let process = try WineLauncher(wineBinary: wine).run(exe: executable, in: bottle)
             runningProcesses.removeAll { !$0.isRunning }
             runningProcesses.append(process)
@@ -169,16 +169,17 @@ final class AppModel: ObservableObject {
 
     /// Switches a bottle's graphics backend: copies the DLLs into the prefix and saves the choice.
     func setBackend(_ backend: Bottle.Backend, for bottle: Bottle) {
-        guard let wine = wineBinary ?? resolveWine() else { return }
-        // The runtime's lib/wine folder holds Wine's builtin DLLs, which the installer restores.
-        let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("lib/wine", isDirectory: true)
         do {
+            // The backend's runtime provides the builtin DLLs the installer restores.
+            let wine = try runtime.wineBinary(for: backend)
+            let wineLib = wine.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("lib/wine", isDirectory: true)
+            let gptkDefault = RuntimeManager.gptkWineRoot.appendingPathComponent("lib/wine/x86_64-windows", isDirectory: true)
             try GraphicsBackendInstaller.apply(
                 backend,
                 to: bottle,
                 dxvkRoot: dxvkFolder,
-                d3dMetalRoot: d3dMetalFolder,
+                d3dMetalRoot: d3dMetalFolder ?? gptkDefault,
                 wineLibRoot: wineLib
             )
             var updated = bottle

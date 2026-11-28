@@ -19,6 +19,24 @@ public struct RuntimeManager {
             .appendingPathComponent("Vinum/Runtimes", isDirectory: true)
     }
 
+    /// Game Porting Toolkit's own Wine (7.7). Only D3DMetal needs it, because D3DMetal.framework
+    /// and its Wine-side libraries are built for this exact Wine version. Installed by the
+    /// `gcenx/wine/game-porting-toolkit` cask.
+    public static let gptkWineRoot = URL(
+        fileURLWithPath: "/Applications/Game Porting Toolkit.app/Contents/Resources/wine", isDirectory: true)
+
+    /// The Wine binary to run for a backend. D3DMetal uses the GPTK runtime; DXVK and WineD3D use
+    /// the newest runtime under `root`.
+    public func wineBinary(for backend: Bottle.Backend) throws -> URL {
+        guard backend == .d3dMetal else { return try activeWineBinary() }
+        let gptk = Self.gptkWineRoot.appendingPathComponent("bin/wine64")
+        guard FileManager.default.isExecutableFile(atPath: gptk.path) else {
+            throw VinumError.runtimeMissing(
+                "D3DMetal needs the Game Porting Toolkit runtime. Install it with: brew install --cask gcenx/wine/game-porting-toolkit")
+        }
+        return gptk
+    }
+
     /// Returns the `wine64` binary of the newest installed runtime, or throws if none exists.
     public func activeWineBinary() throws -> URL {
         let fm = FileManager.default

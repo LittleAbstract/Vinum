@@ -65,8 +65,9 @@ public enum GraphicsBackendInstaller {
                     "D3DMetal files are not bundled with Vinum. You must supply them yourself from Apple's Game Porting Toolkit, under Apple's licence."
                 )
             }
-            // Best guess: the GPTK layout is not verified. Assumes the DLLs sit flat in d3dMetalRoot
-            // and are copied into both system32 and syswow64. Verify against the real GPTK layout.
+            // Verified against Gcenx's game-porting-toolkit 3.0 (Wine 7.7): the DLLs sit flat in
+            // lib/wine/x86_64-windows, next to lib/external/D3DMetal.framework. They are copied into
+            // system32, and syswow64 too. GPTK ships no 32-bit D3DMetal DLLs, so those copies are skipped.
             for dll in d3dMetalCandidates {
                 let source = d3dMetalRoot.appendingPathComponent(dll)
                 guard FileManager.default.fileExists(atPath: source.path) else { continue }

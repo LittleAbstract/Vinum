@@ -156,3 +156,10 @@ Each bottle can pin a Wine runtime (`vinum runtimes`, `vinum runtime <bottle> <n
 - Selftest covers DXMT runtime resolution.
 - DXVK 1.10.3 now lives in `Vinum/Graphics/dxvk-1.10.3`, and the app's DXVK folder setting points there.
 - DXMT v0.80 is MIT; later DXMT versions move to LGPL.
+
+## Licenses page (2026-11-28)
+
+- Vinum › Licenses… (and Settings › General › About) opens `LicensesView`.
+- It covers Wine, CrossOver Wine, DXMT, DXVK, MoltenVK, the runtime support libraries and GPTK, giving for each: its role, license, how it reaches the Mac, copyright, and links.
+- The MIT (DXMT) and zlib (DXVK) texts are embedded, copied from their repos at the release tags. LGPL and Apache are linked.
+- Vinum itself has no LICENSE yet.

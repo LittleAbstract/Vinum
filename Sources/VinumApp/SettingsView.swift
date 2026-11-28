@@ -28,6 +28,11 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
             }
+            Section("About") {
+                LabeledContent("Open-source licenses") {
+                    LicensesCommand()
+                }
+            }
         }
         .formStyle(.grouped)
     }

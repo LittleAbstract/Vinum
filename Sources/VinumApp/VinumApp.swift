@@ -19,10 +19,20 @@ struct VinumApp: App {
                     model.settings = settings
                 }
         }
+        .commands {
+            CommandGroup(after: .appInfo) {
+                LicensesCommand()
+            }
+        }
         Settings {
             SettingsView()
                 .environmentObject(model)
                 .environmentObject(settings)
         }
+        Window("Licenses", id: "licenses") {
+            LicensesView()
+                .preferredColorScheme(settings.colorScheme)
+        }
+        .defaultSize(width: 640, height: 680)
     }
 }

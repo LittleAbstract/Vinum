@@ -43,6 +43,10 @@ public struct RuntimeManager {
     ]
 
     /// The Wine binary inside one runtime folder, or nil if it has none.
+    public func wineBinary(inRuntime name: String) -> URL? {
+        binary(inRuntime: name)
+    }
+
     private func binary(inRuntime name: String) -> URL? {
         let folder = root.appendingPathComponent(name, isDirectory: true)
         return Self.binaryCandidates

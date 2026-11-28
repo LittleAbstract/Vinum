@@ -44,6 +44,46 @@ do {
             let isDefault = defaultPath?.contains("/Runtimes/\(name)/") == true
             print(isDefault ? "\(name)  (default)" : name)
         }
+        let installed = Set(manager.installedRuntimes())
+        let available = RuntimeCatalog.entries.filter { !installed.contains($0.id) }
+        if !available.isEmpty {
+            print("\nAvailable to install (vinum install-runtime <name>):")
+            for entry in available {
+                print("  \(entry.id)  \(entry.title), \(entry.size / 1_000_000) MB")
+            }
+        }
+
+    case "install-runtime" where args.count >= 2:
+        guard let entry = RuntimeCatalog.entry(id: args[1]) else {
+            fail("unknown runtime '\(args[1])'; available: \(RuntimeCatalog.entries.map(\.id).joined(separator: ", "))")
+        }
+        let installer = RuntimeInstaller(runtimes: RuntimeManager(root: RuntimeManager.defaultRoot))
+        if installer.isInstalled(entry) {
+            print("\(entry.id) is already installed.")
+        } else {
+            let done = DispatchSemaphore(value: 0)
+            var failure: Error?
+            Task {
+                do {
+                    try await installer.install(entry) { stage in
+                        switch stage {
+                        case .downloading(let id, let fraction):
+                            let percent = fraction.map { " \(Int($0 * 100))%" } ?? ""
+                            print("\rDownloading \(id)\(percent)", terminator: "")
+                            fflush(stdout)
+                        case .verifying(let id): print("\nVerifying \(id)")
+                        case .extracting(let id): print("Unpacking \(id)")
+                        }
+                    }
+                } catch {
+                    failure = error
+                }
+                done.signal()
+            }
+            done.wait()
+            if let failure { throw failure }
+            print("Installed \(entry.id).")
+        }
 
     case "runtime" where args.count >= 3:
         // vinum runtime <bottle> <name|default>: pins the bottle to a runtime, or back to the default rule.
@@ -133,7 +173,7 @@ do {
 
     default:
         fail("""
-        usage: vinum doctor | selftest | runtimes
+        usage: vinum doctor | selftest | runtimes | install-runtime <name>
                vinum bottle create <name> | bottle init <bottle>
                vinum runtime <bottle> <name|default>
                vinum backend <bottle> <dxvk|wined3d|d3dMetal> [--dxvk DIR]

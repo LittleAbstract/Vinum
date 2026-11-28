@@ -163,6 +163,41 @@ final class AppModel: ObservableObject {
     /// Runtime folder names under Runtimes/, for the runtime picker.
     var installedRuntimes: [String] { runtime.installedRuntimes() }
 
+    // MARK: Runtime downloads
+
+    @Published var showingRuntimes = false
+    /// What the running install is doing, shown in the Runtimes sheet. nil when idle.
+    @Published private(set) var runtimeInstallStage: RuntimeInstaller.Stage?
+    /// Bumped after an install so views re-read `installedRuntimes`.
+    @Published private(set) var runtimesVersion = 0
+
+    var isInstallingRuntime: Bool { runtimeInstallStage != nil }
+
+    func isRuntimeInstalled(_ entry: RuntimeCatalogEntry) -> Bool {
+        installedRuntimes.contains(entry.id)
+    }
+
+    /// Downloads, verifies and installs a catalog runtime (and its requirement) in the background.
+    func installRuntime(_ entry: RuntimeCatalogEntry) {
+        guard !isInstallingRuntime else { return }
+        runtimeInstallStage = .downloading(entry.id, fraction: nil)
+        let installer = RuntimeInstaller(runtimes: runtime)
+        Task {
+            do {
+                try await installer.install(entry) { stage in
+                    Task { @MainActor in
+                        if self.runtimeInstallStage != nil { self.runtimeInstallStage = stage }
+                    }
+                }
+            } catch {
+                errorMessage = Self.message(for: error)
+            }
+            runtimeInstallStage = nil
+            runtimesVersion += 1
+            refresh()
+        }
+    }
+
     /// Pins a bottle to a runtime (nil = default rule), saves it, and re-runs prefix setup,
     /// since a prefix must be updated whenever the Wine version under it changes.
     func setRuntime(_ name: String?, for bottle: Bottle) {

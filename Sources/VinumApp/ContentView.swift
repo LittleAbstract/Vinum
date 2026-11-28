@@ -33,6 +33,14 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
+                        model.showingRuntimes = true
+                    } label: {
+                        Label("Wine runtimes", systemImage: "arrow.down.circle")
+                    }
+                    .help("Download Wine runtimes")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
                         model.openNewBottleSheet()
                     } label: {
                         Label("New bottle", systemImage: "plus")
@@ -43,6 +51,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showingNewBottle) {
             NewBottleSheet()
+        }
+        .sheet(isPresented: $model.showingRuntimes) {
+            RuntimesSheet()
         }
     }
 }

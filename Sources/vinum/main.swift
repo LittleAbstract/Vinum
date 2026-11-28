@@ -60,6 +60,15 @@ do {
         try store.save(bottle)
         print("Backend set to \(backend.rawValue) for '\(bottle.name)'")
 
+    case "logs" where args.count >= 2:
+        // vinum logs <bottle> [lines]: shows the newest run log, last N lines (default 60).
+        let bottle = try store.load(named: args[1])
+        let count = args.count >= 3 ? (Int(args[2]) ?? 60) : 60
+        guard let log = WineLauncher.latestLog(for: bottle) else { fail("no run logs yet for '\(bottle.name)'") }
+        let lines = (try String(contentsOf: log, encoding: .utf8)).split(separator: "\n", omittingEmptySubsequences: false)
+        print("== \(log.path)")
+        print(lines.suffix(count).joined(separator: "\n"))
+
     case "selftest":
         // Replaces XCTest, which the Command Line Tools toolchain does not ship.
         var failures = 0

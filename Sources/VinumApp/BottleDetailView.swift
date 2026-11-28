@@ -34,11 +34,13 @@ struct BottleDetailView: View {
                     )
                 }
                 if bottle.backend == .d3dMetal {
-                    folderRow(
-                        title: "D3DMetal folder",
-                        path: model.d3dMetalFolder,
-                        choose: { model.d3dMetalFolder = pickFolder(title: "Choose the D3DMetal folder (your GPTK files)") }
-                    )
+                    LabeledContent("D3DMetal") {
+                        Text(gptkInstalled
+                             ? "Ready (Game Porting Toolkit)"
+                             : "Not installed: brew install --cask gcenx/wine/game-porting-toolkit")
+                            .foregroundStyle(gptkInstalled ? .primary : .secondary)
+                            .textSelection(.enabled)
+                    }
                 }
                 LabeledContent("Windows version", value: bottle.windowsVersion)
                 LabeledContent("Prefix path") {
@@ -60,6 +62,9 @@ struct BottleDetailView: View {
                         model.confirmingDelete = true
                     }
                 }
+                Button("Show run logs") {
+                    showLogs()
+                }
             }
         }
         .formStyle(.grouped)
@@ -77,6 +82,18 @@ struct BottleDetailView: View {
         } message: {
             Text("This permanently deletes the bottle and its prefix folder. It cannot be undone.")
         }
+    }
+
+    private var gptkInstalled: Bool {
+        FileManager.default.isExecutableFile(
+            atPath: RuntimeManager.gptkWineRoot.appendingPathComponent("bin/wine64").path)
+    }
+
+    /// Opens the bottle's logs folder in Finder, creating it if no run has happened yet.
+    private func showLogs() {
+        let folder = WineLauncher.logsFolder(for: bottle)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(folder)
     }
 
     private func folderRow(title: String, path: URL?, choose: @escaping () -> Void) -> some View {

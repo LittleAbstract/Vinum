@@ -158,14 +158,7 @@ final class AppModel: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Self.dxvkKey) }
     }
 
-    /// Folder with Apple's D3DMetal files, supplied by the user under Apple's licence.
-    var d3dMetalFolder: URL? {
-        get { UserDefaults.standard.url(forKey: Self.d3dMetalKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.d3dMetalKey) }
-    }
-
     private static let dxvkKey = "vinum.dxvkFolder"
-    private static let d3dMetalKey = "vinum.d3dMetalFolder"
 
     /// Switches a bottle's graphics backend: copies the DLLs into the prefix and saves the choice.
     func setBackend(_ backend: Bottle.Backend, for bottle: Bottle) {
@@ -179,7 +172,7 @@ final class AppModel: ObservableObject {
                 backend,
                 to: bottle,
                 dxvkRoot: dxvkFolder,
-                d3dMetalRoot: d3dMetalFolder ?? gptkDefault,
+                d3dMetalRoot: gptkDefault,
                 wineLibRoot: wineLib
             )
             var updated = bottle

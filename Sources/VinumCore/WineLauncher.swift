@@ -13,7 +13,8 @@ public struct WineLauncher {
     public func environment(for bottle: Bottle) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         env["WINEPREFIX"] = bottle.prefixPath.path
-        env["WINEDEBUG"] = env["WINEDEBUG"] ?? "-all"
+        // Errors and unimplemented-feature warnings go to the run log. Other Wine channels stay quiet.
+        env["WINEDEBUG"] = env["WINEDEBUG"] ?? "err+all,fixme-all"
         // Skip the Wine Mono and Gecko install prompts, which block first-run prefix setup,
         // and load the backend's native D3D DLLs (DXVK or D3DMetal) instead of Wine's builtins.
         let backendOverride = GraphicsBackendInstaller.dllOverrides(for: bottle.backend)
@@ -34,7 +35,14 @@ public struct WineLauncher {
         return process
     }
 
-    /// Runs a `.exe` in the bottle. `onOutput` receives each chunk of stdout and stderr.
+    /// Folder holding a bottle's run logs: `<bottle>/logs`.
+    public static func logsFolder(for bottle: Bottle) -> URL {
+        bottle.prefixPath.deletingLastPathComponent().appendingPathComponent("logs", isDirectory: true)
+    }
+
+    /// Runs a `.exe` in the bottle. Output goes to `onOutput` and to a new log file in `logsFolder`.
+    /// The log file is named `<yyyyMMdd-HHmmss>-<exe name>.log` and starts with a header
+    /// (backend, runtime, exe path), so a bad run can be checked afterwards.
     @discardableResult
     public func run(exe: URL, in bottle: Bottle, onOutput: @escaping (String) -> Void = { print($0, terminator: "") }) throws -> Process {
         // Pass the exe straight to wine, not through `start /unix`: `start` puts console programs in
@@ -42,15 +50,47 @@ public struct WineLauncher {
         let process = makeProcess(for: bottle, arguments: [exe.path])
         // Games load assets by relative path (gfx/..., data/...), so start in the exe's own folder.
         process.currentDirectoryURL = exe.deletingLastPathComponent()
+
+        let logs = Self.logsFolder(for: bottle)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let logURL = logs.appendingPathComponent("\(formatter.string(from: Date()))-\(exe.deletingPathExtension().lastPathComponent).log")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        let logFile = try FileHandle(forWritingTo: logURL)
+        let header = """
+        Vinum run log
+        bottle:  \(bottle.name)
+        backend: \(bottle.backend.rawValue)
+        runtime: \(wineBinary.path)
+        exe:     \(exe.path)
+        started: \(Date())
+
+        """
+        logFile.write(Data(header.utf8))
+
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if !data.isEmpty { onOutput(String(decoding: data, as: UTF8.self)) }
+            guard !data.isEmpty else { return }
+            logFile.write(data)
+            onOutput(String(decoding: data, as: UTF8.self))
+        }
+        process.terminationHandler = { finished in
+            pipe.fileHandleForReading.readabilityHandler = nil
+            logFile.write(Data("\nexited with status \(finished.terminationStatus) at \(Date())\n".utf8))
+            try? logFile.close()
         }
         try process.run()
         return process
+    }
+
+    /// The newest run log for a bottle, or nil if there is none.
+    public static func latestLog(for bottle: Bottle) -> URL? {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: logsFolder(for: bottle).path)) ?? []
+        return names.filter { $0.hasSuffix(".log") }.sorted().last.map { logsFolder(for: bottle).appendingPathComponent($0) }
     }
 
     /// Creates or updates the prefix (`wineboot -u`).

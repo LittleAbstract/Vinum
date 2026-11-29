@@ -225,6 +225,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// What Vinum is busy with that quitting would stop, in words for a sentence, or nil.
+    var workInProgress: String? {
+        if let progress = helperProgress {
+            return "installing \(HelperCatalog.entry(id: progress.helperID)?.title ?? progress.helperID)"
+        }
+        if let stage = runtimeInstallStage {
+            switch stage {
+            case .downloading(let id, _), .verifying(let id), .extracting(let id):
+                return "installing \(RuntimeCatalog.entry(id: id)?.title ?? id)"
+            }
+        }
+        if let id = initializingBottleID, let bottle = bottles.first(where: { $0.id == id }) {
+            return "setting up the \u{201C}\(bottle.name)\u{201D} bottle"
+        }
+        return nil
+    }
+
     // MARK: Files opened from Finder
 
     /// A file from Finder waiting for the user to pick a bottle.

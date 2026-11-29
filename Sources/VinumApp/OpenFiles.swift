@@ -7,11 +7,59 @@ import VinumCore
 /// Open events can arrive before SwiftUI has built the window and `AppModel` has its settings
 /// (on a cold launch they come first), so they wait in `OpenQueue` until the model is ready.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set by VinumApp once the model exists, so quitting can check for work in progress.
+    weak var model: AppModel?
+
+    /// A Dock click (or `open`) with the window closed brings it back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            MainActor.assumeIsolated { showMainWindow() }
+        }
+        return true
+    }
+
+    /// Shows the main window: the existing one, or a fresh one through SwiftUI's own
+    /// Window > Vinum command (the scene's `openWindow(id: "main")`).
+    @MainActor
+    func showMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true && $0.canBecomeMain }) {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let windowMenu = NSApp.windowsMenu ?? NSApp.mainMenu?.item(withTitle: "Window")?.submenu
+        if let item = windowMenu?.items.first(where: { $0.title == "Vinum" }), let action = item.action {
+            NSApp.sendAction(action, to: item.target, from: item)
+        }
+    }
+
+    /// Closing the window never quits Vinum by itself: downloads, installs and run tracking go on,
+    /// and the Dock icon or a file from Finder brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    /// Asks before a quit (Cmd-Q, logout, or another app's quit event, e.g. a utility that quits
+    /// apps without windows) would cut off a download, helper install or bottle setup.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            guard let work = model?.workInProgress else { return .terminateNow }
+            let alert = NSAlert()
+            alert.messageText = "Quit Vinum while \(work)?"
+            alert.informativeText = "Quitting stops it now. You can start it again later."
+            alert.addButton(withTitle: "Keep Running")
+            alert.addButton(withTitle: "Quit Anyway")
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        }
+    }
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.filter { $0.isFileURL && ["exe", "msi"].contains($0.pathExtension.lowercased()) }
         guard !files.isEmpty else { return }
         MainActor.assumeIsolated {
             OpenQueue.shared.add(files)
+            // The Open sheet needs the window, which may be closed.
+            showMainWindow()
         }
     }
 }
@@ -158,3 +206,4 @@ extension AppModel {
         }
     }
 }
+

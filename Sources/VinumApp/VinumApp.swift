@@ -14,7 +14,9 @@ struct VinumApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Vinum") {
+        // A single-window scene: one main window, so shared sheets (e.g. the Finder Open sheet)
+        // show once. Closing it does not quit Vinum (see AppDelegate).
+        Window("Vinum", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .environmentObject(settings)
@@ -23,6 +25,7 @@ struct VinumApp: App {
                 .onAppear {
                     settings.applyAppearance()
                     model.settings = settings
+                    appDelegate.model = model
                     // Files opened from Finder before the window existed are handled now.
                     OpenQueue.shared.attach { [model] files in model.requestOpen(files) }
                 }
@@ -33,9 +36,6 @@ struct VinumApp: App {
             CommandGroup(after: .appInfo) {
                 LicensesCommand()
             }
-            // No File > New Window: with two main windows, both showed the shared sheets
-            // (e.g. the Finder Open sheet).
-            CommandGroup(replacing: .newItem) {}
         }
         Settings {
             SettingsView()

@@ -1,12 +1,19 @@
 # Vinum checkpoint
 
-Last updated: 2026-11-28. Project: `~/Projects/Vinum` (git, latest commit `9466e7f`). License: MIT ("The Vinum authors").
+Last updated: 2026-11-29. Project: `~/Projects/Vinum` (git; see `git log` for the latest commit). License: MIT ("The Vinum authors").
 
 Vinum is a Swift/SwiftUI front-end around Wine for running Windows programs (games and desktop apps) on Apple Silicon Macs. Each program lives in a *bottle* (a Wine prefix plus settings) that picks a Wine *runtime* and a *graphics backend*.
 
 ## Status at a glance
 
 - **Works:** the app, CLI, bottles, per-bottle runtimes, runtime downloads, four graphics backends, run logs and the log viewer, Settings with light/dark, and the Licenses page.
+- **Added 2026-11-29 (next ideas 1-6):**
+  - DXVK is in the download catalog and is fetched automatically the first time a bottle picks DXVK.
+  - Run logs store exact arguments (`args-json:`), plus the pid and start time of each run.
+  - Running programs are tracked across app relaunches and CLI runs (`vinum status`).
+  - Finder "Open With > Vinum" for `.exe`/`.msi` asks which bottle to use. `.msi` runs through `msiexec /i`.
+  - Programs show their real icons. "Create shortcut" makes `~/Applications/Vinum/<program>.app`.
+  - Helpers: core fonts, Tahoma, Visual C++ 2015-2022 (14.44), Wine Mono 11.3.0.
 - **Games confirmed by the user on screen:**
   - Vagante (32-bit, WineD3D).
   - House of the Dying Sun (32-bit Unity 5.4):
@@ -33,33 +40,40 @@ Vinum is a Swift/SwiftUI front-end around Wine for running Windows programs (gam
 | `Runtimes/11.21-staging` | Gcenx Wine Staging 11.21. Default runtime. |
 | `Runtimes/crossover-24.0.7-oss` | Open-source CrossOver Wine 24.0.7 (Wine 9.0, Sikarugir engine) with support dylibs copied in. |
 | `Runtimes/crossover-24.0.7-dxmt` | APFS clone of the above, with DXMT 0.80 builtins laid over it. |
-| `Graphics/dxvk-1.10.3` | DXVK-macOS 1.10.3 (`x64/`, `x32/`). The app's DXVK folder setting points here. |
-| `Downloads/` | Cached runtime archives and the Notepad++/7-Zip installers (`installers/`). |
+| `Graphics/dxvk-1.10.3` | DXVK-macOS 1.10.3 repack (`x64/`, `x32/`). Also the catalog entry `dxvk-1.10.3`; a fresh install of it is byte-identical. |
+| `Downloads/` | Cached runtime archives, helper downloads (`helpers/<id>/`) and the Notepad++/7-Zip installers (`installers/`). |
 | `Bottles/<name>/` | `vinum.json`, `prefix/` and `logs/` for each bottle. |
 
 **Bottles:**
 
 | Bottle | Backend | Runtime | Notes |
 |---|---|---|---|
-| Apps | WineD3D | default | Notepad++, 7-Zip |
+| Apps | WineD3D | default | Notepad++, 7-Zip. Helpers: corefonts, tahoma. |
 | Dying Sun DXMT | DXMT | default (the DXMT runtime) | Best for House of the Dying Sun |
-| Dying Sun OSS | WineD3D | crossover-24.0.7-oss | Also works (D3D9 over OpenGL) |
-| House of the Dying Sun | DXVK | default | Crashes. This is the original failed bottle. |
 | Vagante | WineD3D | default | Works |
 | gptk | D3DMetal | default (GPTK) | D3D11 sample |
 | test | DXVK | default | D3D11 sample |
+
+The "Dying Sun OSS" and "House of the Dying Sun" bottles were removed on 2026-11-28 (after the previous checkpoint).
+
+**Shortcuts:** `~/Applications/Vinum/notepad++.app` (Apps bottle).
 
 ## Code layout
 
 ```
 Package.swift                      VinumCore (lib), vinum (CLI), VinumApp (SwiftUI). No test target.
 Sources/VinumCore/
-  Bottle.swift                     Bottle (+ optional runtime), Backend enum, BottleStore
+  Bottle.swift                     Bottle (+ optional runtime, installedHelpers), Backend enum, BottleStore
   RuntimeManager.swift             runtime discovery, per-bottle resolution, GPTK/DXMT rules
-  RuntimeInstaller.swift           RuntimeCatalog + installer (selfContained / wineskinEngine / builtinOverlay)
-  WineLauncher.swift               env + extraEnvironment, run (logs, onExit), wineboot, wineserver -k
+  RuntimeInstaller.swift           RuntimeCatalog (+ DXVK graphics pack) + installer
+  Download.swift                   download + SHA-256 check, shared by all installers
+  WineLauncher.swift               env + extraEnvironment, run (logs, pid header, onExit), wineboot, wineserver -k/-w
   GraphicsBackend.swift            backend DLL install/restore, DLL overrides
-  RecentPrograms.swift             RecentProgram + RunLog (parse run-log headers, exit status)
+  RecentPrograms.swift             RunLogHeader (write/parse), RecentProgram, RunLog
+  RunTracking.swift                ProcessCheck (pid + start time), RunLog.state(), WineServerProbe
+  PEIcon.swift                     exe icon resources -> .ico / CGImage / .icns
+  Shortcut.swift                   ShortcutSpec + ShortcutMaker (~/Applications/Vinum stubs)
+  Helpers.swift                    HelperCatalog + HelperInstaller (fonts, Visual C++, Wine Mono)
   RosettaCheck.swift               Rosetta check/install, VinumError
 Sources/vinum/main.swift           CLI (see below) + selftest
 Sources/VinumApp/
@@ -67,24 +81,28 @@ Sources/VinumApp/
   AppModel.swift                   app state, bottles, running processes, installs, log viewer
   AppSettings.swift                Settings values (UserDefaults vinum.*)
   ContentView.swift                split view, sidebar rows, empty state, banners, sheets
-  BottleDetailView.swift           wine-label header, recent programs, settings, files
+  NewBottleSheet.swift             new-bottle sheet
+  OpenFiles.swift                  AppDelegate (Finder open), OpenQueue, Open sheet, program icons, shortcuts
+  BottleDetailView.swift           wine-label header, recent programs, settings, helpers, files
   SettingsView.swift               General / New bottles / Graphics & runtimes / Advanced
   RuntimesSheet.swift              runtime download list (RuntimeList, RuntimeRows)
   LogViewerSheet.swift             run list + live NSTextView log
   LicensesView.swift               Vinum + third-party licenses
   Theme.swift                      Palette, backend tints, BottleLabel
-scripts/make-app.sh                builds build/Vinum.app (icon, LICENSE, ad-hoc signed)
+scripts/make-app.sh                builds build/Vinum.app (icon, LICENSE, CLI in Contents/Helpers, ad-hoc signed)
 scripts/make-icon.swift            draws Resources/AppIcon-1024.png (grape cluster)
 samples/d3d11-clear/               D3D11 test program
 ```
 
 **CLI:**
-- `vinum doctor | selftest | runtimes | install-runtime <id>`
+- `vinum doctor | selftest | runtimes | install-runtime <id>` (DXVK: `install-runtime dxvk-1.10.3`)
 - `vinum bottle create <name> | bottle init <bottle>`
 - `vinum runtime <bottle> <id|default>`
-- `vinum backend <bottle> <wined3d|dxvk|d3dMetal|dxmt> [--dxvk DIR]`
-- `vinum run <bottle> <exe> [args…]`
-- `vinum logs <bottle> [lines]`
+- `vinum backend <bottle> <wined3d|dxvk|d3dMetal|dxmt> [--dxvk DIR]` (without `--dxvk`, uses or downloads the catalog DXVK)
+- `vinum run <bottle> <exe|msi> [args…]`
+- `vinum logs <bottle> [lines]` | `vinum status [bottle]`
+- `vinum helpers [bottle]` | `vinum helper <bottle> <id>`
+- `vinum shortcut <bottle> <exe> [args…]` | `vinum launch <shortcut.json>` (what shortcuts run)
 
 ## Key design rules
 
@@ -98,13 +116,23 @@ samples/d3d11-clear/               D3D11 test program
   - Leaving DXMT drops a pinned DXMT runtime.
 - **Backend switches:** a switch restores the runtime's builtins, then copies the backend's DLLs. It re-runs `wineboot` if the Wine runtime changes.
 - **Environment precedence:** process env, then built-in defaults (`WINEDEBUG=err+all,fixme-all`, `WINEDLLOVERRIDES=mscoree,mshtml=` plus the backend overrides), then the Settings env, then the bottle env. One exception: turning sync off in Settings forces `WINEESYNC`/`WINEMSYNC=0`.
-- **Launch:** programs run as `wine <exe> [args]` from the exe's own folder. Each run writes `logs/<yyyyMMdd-HHmmss>-<exe>.log` with a header (bottle, backend, runtime, exe, args) and an `exited with status N` line at the end.
+- **Launch:** programs run as `wine <exe> [args]` (an `.msi` as `wine msiexec /i <msi>`) from the exe's own folder. Each run writes `logs/<yyyyMMdd-HHmmss>-<exe>.log` with a `RunLogHeader` (bottle, backend, runtime, exe, `args` space-joined for old readers, exact `args-json`, `pid`, `pidstart`) and an `exited with status N` line at the end. The header is written after the process starts; output waits on a suspended queue so it always follows the header.
+- **Run tracking:** a run is live when its log has no exit line and its pid is alive with the same start time (guards against pid reuse). A dead pid with no exit line is "ended, status unknown"; older logs without a pid are "unknown". The app polls every 2 s off the main thread. `WineServerProbe` detects a prefix's wineserver from the write lock it holds on `/tmp/.wine-<uid>/server-<dev hex>-<inode hex>/lock`, without starting Wine ("Wine active").
+- **Finder open:** `AppDelegate.application(_:open:)` queues files in `OpenQueue` until the model is ready (cold launch). Both scenes use `.handlesExternalEvents(matching: [])`, or SwiftUI opens a window (it picked the Licenses window) for each event.
+- **Shortcuts:** a stub app is a shell script that `exec`s `Vinum.app/Contents/Helpers/vinum launch Resources/shortcut.json` (falls back to finding Vinum.app by bundle id). `LSUIElement`, so no Dock bounce. Bundle id `com.example.vinum.shortcut.<hash>`. The CLI path does not apply the app's Settings env (log level, sync).
+- **Helpers:** every file is pinned (URL + SHA-256). Fonts: `/usr/bin/tar` extracts the CAB `.exe`s, files are lowercased into `C:\windows\Fonts` and registered with one `regedit /S` import. Visual C++: the installer skips Wine's builtin msvcp140 etc. (they report a newer version), so the DLLs are copied out of the Burn bundle's payload CAB (`<dll>.dll_amd64` / `_x86`) and set to `native,builtin`, as winetricks does. Wine Mono: `msiexec /i … /qn`; such bottles drop `mscoree` from the default override.
 - **Downloads:** every download is checked against the SHA-256 of its GitHub release before it is used. Runtimes are unpacked aside and moved into `Runtimes/` in one step.
 - **Toolchain constraint:** the Command Line Tools lack the SwiftUI macro plugin, so the code uses no `@State` or `@AppStorage`. State lives in `ObservableObject`s with `@Published`.
 
 ## Verification
 
-- `swift build` passes. `vinum selftest` passes; it covers the bottle round-trip, legacy `vinum.json`, sha256, env precedence and DXMT runtime resolution.
+- `swift build` passes with no warnings. `vinum selftest` passes (≈60 checks). Besides the earlier checks (bottle round-trip, legacy `vinum.json`, sha256, env precedence, DXMT resolution) it covers: catalog sanity, DXVK detection, header round-trip and old headers, run states and pid reuse, shortcut stubs, helper catalog and the Wine Mono override, and PE icon parsing on a synthetic PE (including truncated input).
+- Tested on 2026-11-29:
+  - **DXVK:** a fresh install into a scratch home (`CFFIXED_USER_HOME=<dir>` redirects Application Support, a handy test trick) is byte-identical to the hand-installed folder.
+  - **Run tracking:** `cmd.exe` runs with spaced arguments got the exact `args-json`. `vinum status` saw them live. The relaunched app showed **Running** for a run the CLI had started.
+  - **Shortcut:** the Notepad++ shortcut (icon up to 512 px) launched Notepad++ through LaunchServices with Vinum closed.
+  - **Finder open:** cold and warm, the sheet appears and a second file queues behind it. The extra Licenses window is fixed.
+  - **Helpers:** all four installed into a scratch bottle. Fonts landed in `C:\windows\Fonts` and in both registry keys. The VC++ DLLs are Microsoft 14.44 in system32 and syswow64. `mono-2.0` is present.
 - Runtime installers tested:
   - Wine Staging 11.21 was installed by hand earlier; its catalog entry hasn't been installed through the app yet.
   - CrossOver Wine 24.0.7 (open source) installs through the app's installer from a fresh download, and the result is byte-identical to the hand-made copy.
@@ -120,9 +148,9 @@ samples/d3d11-clear/               D3D11 test program
 ## Known issues
 
 - **Notepad++ menu bar:** wraps into several rows and shows □ MDI buttons under Wine. This is cosmetic.
-- **Running indicator:** only tracks programs started by the current app session. Programs started from the CLI, or before a relaunch, don't show as running.
-- **Recent programs:** arguments are stored space-joined in the log header, so an argument that contains spaces is split when re-run.
-- **Mouse capture:** games capture the mouse. Cmd-Tab releases it.
+- **Mouse capture:** games capture the mouse. Cmd-Tab releases it. This is app-specific and fine as is.
+- **Older logs:** logs from before 2026-11-29 have no pid; if they lack an exit line they show "Not finished".
+- **Notepad++ menu glyphs:** the □ items are likely Notepad++'s right-justified "＋ ▼ ✕" menu-bar shortcuts, which Wine's menu font lacks; Tahoma may not have them either. Notepad++ can hide them: Preferences > General > "Hide right shortcuts ＋ ▼ ✕ from the menu bar" (or `hideMenuRightShortcuts="yes"` in `%APPDATA%\Notepad++\config.xml`). Untested.
 - **Wine windows across Spaces:** when the user's terminal is full-screen in another Space, Wine windows shrink while they are off-screen.
 - **DXVK 1.10.3:** the repack has no `dxgi.dll`/`d3d9.dll`. Upstream DXVK 2+ needs geometry shaders, which MoltenVK lacks.
 - **D3DMetal:** 32-bit games crash on GPTK Wine 7.7 (`alloc_pages_vprot`). Use WineD3D or DXMT instead.
@@ -131,11 +159,10 @@ samples/d3d11-clear/               D3D11 test program
 
 ## Next steps (ideas)
 
-1. **Winetricks-style helpers:** vcredist, .NET and core fonts for desktop apps. Fonts may fix the Notepad++ menu glitch.
-2. **Finder integration:** test "Open with Vinum" for `.exe`, and pick a bottle on open.
-3. **DXVK download:** add DXVK to the download catalog, so the folder doesn't have to be chosen by hand.
-4. **App shortcuts:** per-program launchers (a `.app` stub or a Dock shortcut), with icons extracted from the exe.
-5. **Run tracking:** track running programs across relaunches (`wineserver` or process scan).
-6. **Recent programs:** store launch arguments as JSON in the log header.
-7. **Distribution:** a real bundle ID, signing and notarization if Vinum is shared.
-8. **Cleanup:** delete the failed `House of the Dying Sun` bottle once DXMT is the keeper. Ask the user first.
+Ideas 1-6 from the previous list are done (see "Added 2026-11-29"). Remaining:
+
+1. **Distribution:** a real bundle ID, signing and notarization if Vinum is shared. Shortcut stubs use `com.example.vinum.shortcut.*` and find Vinum by `com.example.vinum`, so update both.
+2. **Shortcut settings:** have `vinum launch` apply the app's Settings env (log level, esync/msync), which it does not today.
+3. **Notepad++ glitch:** check whether the fonts helped; if not, try `hideMenuRightShortcuts`.
+4. **Helpers UI test:** the Helpers section renders; installing through the app UI (rather than the CLI) has not been clicked through.
+5. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.

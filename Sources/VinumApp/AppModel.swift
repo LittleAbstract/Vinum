@@ -266,11 +266,15 @@ final class AppModel: ObservableObject {
         errorMessage = nil
     }
 
-    /// Folder with DXVK's x64/ and x32/ DLLs, chosen by the user. Kept per viewer in UserDefaults.
+    /// Folder with DXVK's x64/ and x32/ DLLs: the one chosen in Settings, else the downloaded
+    /// catalog DXVK. Setting it stores (or with nil, clears) the user's choice in UserDefaults.
     var dxvkFolder: URL? {
-        get { UserDefaults.standard.url(forKey: Self.dxvkKey) }
+        get { dxvkChoice ?? RuntimeInstaller(runtimes: runtime).installedDXVK() }
         set { UserDefaults.standard.set(newValue, forKey: Self.dxvkKey) }
     }
+
+    /// The DXVK folder the user chose by hand, if any.
+    var dxvkChoice: URL? { UserDefaults.standard.url(forKey: Self.dxvkKey) }
 
     private static let dxvkKey = "vinum.dxvkFolder"
 
@@ -288,7 +292,7 @@ final class AppModel: ObservableObject {
     var isInstallingRuntime: Bool { runtimeInstallStage != nil }
 
     func isRuntimeInstalled(_ entry: RuntimeCatalogEntry) -> Bool {
-        installedRuntimes.contains(entry.id)
+        RuntimeInstaller(runtimes: runtime).isInstalled(entry)
     }
 
     /// Downloads, verifies and installs a catalog runtime (and its requirement) in the background.
@@ -344,6 +348,17 @@ final class AppModel: ObservableObject {
             installDXMTRuntime {
                 if let fresh = self.bottles.first(where: { $0.id == id }) {
                     self.setBackend(.dxmt, for: fresh)
+                }
+            }
+            return
+        }
+        // DXVK needs its DLLs. With no folder chosen and none downloaded, fetch the catalog DXVK.
+        if backend == .dxvk, dxvkFolder == nil, let entry = RuntimeCatalog.entry(id: RuntimeCatalog.dxvkID) {
+            let id = bottle.id
+            showingRuntimes = true
+            installRuntime(entry) {
+                if let fresh = self.bottles.first(where: { $0.id == id }) {
+                    self.setBackend(.dxvk, for: fresh)
                 }
             }
             return

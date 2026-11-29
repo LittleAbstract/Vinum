@@ -68,7 +68,7 @@ enum Acknowledgements {
             name: "DXVK 1.10.3 (macOS build)",
             role: "Runs Direct3D 9, 10 and 11 games on Vulkan, through MoltenVK. Used by the DXVK graphics option.",
             license: "zlib",
-            delivery: "You choose a DXVK folder in Settings. Vinum copies its DLLs into a bottle when you pick DXVK.",
+            delivery: "Downloaded from the Gcenx release (checksum verified) the first time you pick DXVK, or you choose your own folder in Settings. Vinum copies its DLLs into the bottle.",
             copyright: "Copyright (c) 2017-2021 Philip Rebohle\nCopyright (c) 2019-2021 Joshua Ashton",
             links: [("macOS build", URL(string: "https://github.com/Gcenx/DXVK-macOS")!),
                     ("Upstream DXVK", URL(string: "https://github.com/doitsujin/dxvk")!)],

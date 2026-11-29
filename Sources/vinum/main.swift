@@ -14,6 +14,31 @@ func fail(_ message: String) -> Never {
 let args = Array(CommandLine.arguments.dropFirst())
 let store = BottleStore(root: BottleStore.defaultRoot)
 
+/// Installs a catalog entry (and what it needs) from the synchronous top level, printing progress.
+func installWithProgress(_ entry: RuntimeCatalogEntry, using installer: RuntimeInstaller) throws {
+    let done = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var failure: Error?
+    Task {
+        do {
+            try await installer.install(entry) { stage in
+                switch stage {
+                case .downloading(let id, let fraction):
+                    let percent = fraction.map { " \(Int($0 * 100))%" } ?? ""
+                    print("\rDownloading \(id)\(percent)", terminator: "")
+                    fflush(stdout)
+                case .verifying(let id): print("\nVerifying \(id)")
+                case .extracting(let id): print("Unpacking \(id)")
+                }
+            }
+        } catch {
+            failure = error
+        }
+        done.signal()
+    }
+    done.wait()
+    if let failure { throw failure }
+}
+
 do {
     switch args.first {
     case "doctor":
@@ -44,8 +69,11 @@ do {
             let isDefault = defaultPath?.contains("/Runtimes/\(name)/") == true
             print(isDefault ? "\(name)  (default)" : name)
         }
-        let installed = Set(manager.installedRuntimes())
-        let available = RuntimeCatalog.entries.filter { !installed.contains($0.id) }
+        let installer = RuntimeInstaller(runtimes: manager)
+        if let dxvk = installer.installedDXVK() {
+            print("\nGraphics:\n  \(RuntimeCatalog.dxvkID)  \(dxvk.path)")
+        }
+        let available = RuntimeCatalog.entries.filter { !installer.isInstalled($0) }
         if !available.isEmpty {
             print("\nAvailable to install (vinum install-runtime <name>):")
             for entry in available {
@@ -61,27 +89,7 @@ do {
         if installer.isInstalled(entry) {
             print("\(entry.id) is already installed.")
         } else {
-            let done = DispatchSemaphore(value: 0)
-            var failure: Error?
-            Task {
-                do {
-                    try await installer.install(entry) { stage in
-                        switch stage {
-                        case .downloading(let id, let fraction):
-                            let percent = fraction.map { " \(Int($0 * 100))%" } ?? ""
-                            print("\rDownloading \(id)\(percent)", terminator: "")
-                            fflush(stdout)
-                        case .verifying(let id): print("\nVerifying \(id)")
-                        case .extracting(let id): print("Unpacking \(id)")
-                        }
-                    }
-                } catch {
-                    failure = error
-                }
-                done.signal()
-            }
-            done.wait()
-            if let failure { throw failure }
+            try installWithProgress(entry, using: installer)
             print("Installed \(entry.id).")
         }
 
@@ -134,8 +142,17 @@ do {
             .appendingPathComponent("lib/wine", isDirectory: true)
         // D3DMetal DLLs default to the GPTK runtime's own copies, which match its Wine version.
         let d3dMetalDefault = RuntimeManager.gptkWineRoot.appendingPathComponent("lib/wine/x86_64-windows", isDirectory: true)
+        // Without --dxvk, DXVK comes from the catalog, downloaded now if it is missing.
+        var dxvkRoot = option("--dxvk")
+        if backend == .dxvk, dxvkRoot == nil {
+            let installer = RuntimeInstaller(runtimes: manager)
+            if installer.installedDXVK() == nil, let entry = RuntimeCatalog.entry(id: RuntimeCatalog.dxvkID) {
+                try installWithProgress(entry, using: installer)
+            }
+            dxvkRoot = installer.installedDXVK()
+        }
         try GraphicsBackendInstaller.apply(
-            backend, to: bottle, dxvkRoot: option("--dxvk"),
+            backend, to: bottle, dxvkRoot: dxvkRoot,
             d3dMetalRoot: option("--d3dmetal") ?? d3dMetalDefault, wineLibRoot: wineLib)
         try store.save(candidate)
         print("Backend set to \(backend.rawValue) for '\(bottle.name)'")
@@ -210,6 +227,43 @@ do {
         plain.backend = .dxvk
         check("DXMT runtime never becomes the default",
               (try? fakes.wineBinary(for: plain))?.path.contains("11.21-staging") == true)
+
+        // Catalog sanity: unique ids, pinned SHA-256 digests, https downloads.
+        let ids = RuntimeCatalog.entries.map(\.id)
+        check("catalog ids are unique", Set(ids).count == ids.count)
+        check("catalog digests are 64 hex chars", RuntimeCatalog.entries.allSatisfy {
+            $0.sha256.count == 64 && $0.sha256.allSatisfy(\.isHexDigit)
+        })
+        check("catalog downloads use https", RuntimeCatalog.entries.allSatisfy { $0.url.scheme == "https" })
+        check("DXVK is a graphics pack, not a Wine runtime",
+              RuntimeCatalog.entry(id: RuntimeCatalog.dxvkID)?.isWineRuntime == false)
+        // DXVK detection against a fake Graphics folder next to the fake Runtimes folder.
+        let fakeInstaller = RuntimeInstaller(runtimes: fakes, downloads: tmp.appendingPathComponent("Downloads"))
+        check("no DXVK before it is installed", fakeInstaller.installedDXVK() == nil)
+        for arch in ["x64", "x32"] {
+            let dir = fakeInstaller.graphicsRoot.appendingPathComponent("\(RuntimeCatalog.dxvkID)/\(arch)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: dir.appendingPathComponent("d3d11.dll").path, contents: Data())
+        }
+        check("installed DXVK is found under Graphics/", fakeInstaller.installedDXVK()?.lastPathComponent == RuntimeCatalog.dxvkID)
+        check("DXVK never shows up as a Wine runtime", !fakes.installedRuntimes().contains(RuntimeCatalog.dxvkID))
+
+        // Run-log header: exact arguments survive, old logs still parse.
+        let tricky = ["-config", "C:\\Program Files\\Game\\my settings.ini", "say \"hi\"", "two\nlines", ""]
+        let header = RunLogHeader(bottle: "games", backend: "dxvk", runtime: "/r/bin/wine", exe: "/g/My Game.exe",
+                                  arguments: tricky, pid: 4242, pidStart: 1_764_000_000.25)
+        let parsed = RunLogHeader.fields(in: header.text + "wine output: not a header field\n")
+        check("header args-json round-trips spaces, quotes, newlines", RunLogHeader.arguments(from: parsed) == tricky)
+        check("header keeps exe with spaces", parsed["exe"] == "/g/My Game.exe")
+        check("a newline in an argument does not end the header early", parsed["started"] != nil && parsed["pid"] == "4242")
+        check("header stops at the blank line", parsed["wine output"] == nil)
+        check("header pid and start time parse",
+              RunLogHeader.process(from: parsed).map { $0.pid == 4242 && $0.start == 1_764_000_000.25 } == true)
+        let oldStyle = "Vinum run log\nbottle:  Apps\nbackend: wined3d\nruntime: /r/wine\nexe:     /x/setup.exe\nargs:    /S /D=C:\\x\nstarted: 2026-11-28 19:20:22 +0000\n\nlog\n"
+        let oldFields = RunLogHeader.fields(in: oldStyle)
+        check("old header: args split on spaces", RunLogHeader.arguments(from: oldFields) == ["/S", "/D=C:\\x"])
+        check("old header: no pid", RunLogHeader.process(from: oldFields) == nil)
+        check("old header: empty args gives none", RunLogHeader.arguments(from: ["args": ""]) == [])
 
         print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)

@@ -70,14 +70,15 @@ struct SettingsView: View {
                     HStack {
                         Text("DXVK folder")
                         Spacer()
-                        Text(model.dxvkFolder?.lastPathComponent ?? "Not set")
+                        Text(model.dxvkChoice?.lastPathComponent
+                             ?? (model.dxvkFolder == nil ? "Not set (downloaded when needed)" : "Downloaded DXVK 1.10.3"))
                             .foregroundStyle(.secondary)
                         Button("Choose…") { chooseDXVK() }
-                        Button("Clear") {
+                        Button("Use downloaded") {
                             model.objectWillChange.send()
                             model.dxvkFolder = nil
                         }
-                        .disabled(model.dxvkFolder == nil)
+                        .disabled(model.dxvkChoice == nil)
                     }
                 }
                 Section("D3DMetal") {
@@ -96,7 +97,7 @@ struct SettingsView: View {
                             .textSelection(.enabled)
                     }
                 }
-                Section("Wine runtimes") {
+                Section("Downloads: Wine runtimes and DXVK") {
                     RuntimeRows()
                 }
                 .id(model.runtimesVersion)

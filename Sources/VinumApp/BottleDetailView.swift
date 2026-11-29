@@ -154,10 +154,15 @@ struct BottleDetailView: View {
             if bottle.backend == .dxvk {
                 LabeledContent("DXVK folder") {
                     HStack {
-                        Text(model.dxvkFolder?.lastPathComponent ?? "Not set")
-                            .foregroundStyle(model.dxvkFolder == nil ? .secondary : .primary)
+                        Text(model.dxvkChoice?.lastPathComponent
+                             ?? (model.dxvkFolder == nil ? "Downloaded when needed" : "Downloaded DXVK 1.10.3"))
+                            .foregroundStyle(model.dxvkChoice == nil ? .secondary : .primary)
                         Button("Choose…") {
-                            model.dxvkFolder = pickFolder(title: "Choose the DXVK folder (it contains x64 and x32)")
+                            // Cancelling the panel keeps the current folder.
+                            if let folder = pickFolder(title: "Choose the DXVK folder (it contains x64 and x32)") {
+                                model.objectWillChange.send()
+                                model.dxvkFolder = folder
+                            }
                         }
                     }
                 }

@@ -76,17 +76,9 @@ public struct WineLauncher {
         let logURL = logs.appendingPathComponent("\(formatter.string(from: Date()))-\(exe.deletingPathExtension().lastPathComponent).log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let logFile = try FileHandle(forWritingTo: logURL)
-        let header = """
-        Vinum run log
-        bottle:  \(bottle.name)
-        backend: \(bottle.backend.rawValue)
-        runtime: \(wineBinary.path)
-        exe:     \(exe.path)
-        args:    \(arguments.joined(separator: " "))
-        started: \(Date())
-
-        """
-        logFile.write(Data(header.utf8))
+        let header = RunLogHeader(bottle: bottle.name, backend: bottle.backend.rawValue,
+                                  runtime: wineBinary.path, exe: exe.path, arguments: arguments)
+        logFile.write(Data(header.text.utf8))
 
         let pipe = Pipe()
         process.standardOutput = pipe

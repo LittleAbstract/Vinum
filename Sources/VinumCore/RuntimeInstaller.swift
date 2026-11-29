@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// A Wine runtime Vinum knows how to download and install.
@@ -13,6 +12,9 @@ public struct RuntimeCatalogEntry: Identifiable, Sendable {
         /// `i386-windows/`). The `requires` runtime is cloned (APFS clone, no extra disk space)
         /// and the archive's files are laid over its `lib/wine/`.
         case builtinOverlay
+        /// Not a Wine runtime: a graphics DLL pack (e.g. DXVK's `x64/` and `x32/`), installed under
+        /// `Graphics/<id>` and copied into bottles by `GraphicsBackendInstaller`.
+        case graphicsPack
     }
 
     /// The runtime folder name under Runtimes/, which is also what bottles store.
@@ -28,6 +30,9 @@ public struct RuntimeCatalogEntry: Identifiable, Sendable {
     public let layout: Layout
     /// A runtime that must be installed first (installed automatically).
     public let requires: String?
+
+    /// True for entries that are Wine runtimes, false for graphics packs such as DXVK.
+    public var isWineRuntime: Bool { layout != .graphicsPack }
 }
 
 public enum RuntimeCatalog {
@@ -62,7 +67,22 @@ public enum RuntimeCatalog {
             size: 18_681_669,
             layout: .builtinOverlay,
             requires: "crossover-24.0.7-oss"),
+        RuntimeCatalogEntry(
+            id: RuntimeCatalog.dxvkID,
+            title: "DXVK 1.10.3 (macOS build)",
+            shortTitle: "DXVK 1.10.3",
+            summary: "Gcenx's DXVK-macOS repack: Direct3D 10 and 11 over Vulkan and MoltenVK. Used by the DXVK graphics option.",
+            url: URL(string: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz")!,
+            // The release publishes no digest for this asset. This is the SHA-256 of the archive,
+            // whose DLLs were checked byte-identical to the hand-installed Graphics/dxvk-1.10.3.
+            sha256: "acd1520ad105d8ef124a09c8e11a259a5dc8bdc565ad18e0e52693f9807b2477",
+            size: 2_793_443,
+            layout: .graphicsPack,
+            requires: nil),
     ]
+
+    /// The DXVK pack the DXVK backend uses when no folder is chosen in Settings.
+    public static let dxvkID = "dxvk-1.10.3"
 
     public static func entry(id: String) -> RuntimeCatalogEntry? {
         entries.first { $0.id == id }
@@ -91,8 +111,25 @@ public struct RuntimeInstaller {
             .appendingPathComponent("Vinum/Downloads", isDirectory: true)
     }
 
+    /// Where graphics packs live: `Vinum/Graphics/`, next to `Runtimes/`.
+    public var graphicsRoot: URL {
+        runtimes.root.deletingLastPathComponent().appendingPathComponent("Graphics", isDirectory: true)
+    }
+
     public func isInstalled(_ entry: RuntimeCatalogEntry) -> Bool {
-        runtimes.installedRuntimes().contains(entry.id)
+        switch entry.layout {
+        case .graphicsPack:
+            let folder = graphicsRoot.appendingPathComponent(entry.id, isDirectory: true)
+            return !((try? GraphicsBackendInstaller.dxvkDLLs(in: folder)) ?? []).isEmpty
+        default:
+            return runtimes.installedRuntimes().contains(entry.id)
+        }
+    }
+
+    /// The installed catalog DXVK folder (x64/, x32/), or nil if it is not installed.
+    public func installedDXVK() -> URL? {
+        guard let entry = RuntimeCatalog.entry(id: RuntimeCatalog.dxvkID), isInstalled(entry) else { return nil }
+        return graphicsRoot.appendingPathComponent(entry.id, isDirectory: true)
     }
 
     /// Installs a runtime and anything it requires. Does nothing if it is already installed.
@@ -111,17 +148,11 @@ public struct RuntimeInstaller {
         let archive = folder.appendingPathComponent(entry.url.lastPathComponent)
 
         // Reuse a previous download only if it is intact.
-        if !(fm.fileExists(atPath: archive.path) && (try? Self.sha256(ofFile: archive)) == entry.sha256) {
-            try? fm.removeItem(at: archive)
-            try await Downloader.download(entry.url, to: archive) { fraction in
-                progress(.downloading(entry.id, fraction: fraction))
-            }
-            progress(.verifying(entry.id))
-            let digest = try Self.sha256(ofFile: archive)
-            guard digest == entry.sha256 else {
-                try? fm.removeItem(at: archive)
-                throw VinumError.installFailed(
-                    "\(entry.title) download is corrupt (SHA-256 \(digest), expected \(entry.sha256)). Try again.")
+        let id = entry.id
+        try await Download.fetchVerified(entry.url, sha256: entry.sha256, to: archive, name: entry.title) { stage in
+            switch stage {
+            case .downloading(_, let fraction): progress(.downloading(id, fraction: fraction))
+            case .verifying: progress(.verifying(id))
             }
         }
 
@@ -140,14 +171,22 @@ public struct RuntimeInstaller {
             try addSupportLibraries(to: staging, from: entry.requires)
         case .builtinOverlay:
             try overlayBuiltins(from: archive, onto: entry.requires, staging: staging, work: folder)
+        case .graphicsPack:
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.runTar(archive: archive, into: staging)
         }
 
-        try fm.createDirectory(at: runtimes.root, withIntermediateDirectories: true)
-        let target = runtimes.root.appendingPathComponent(entry.id, isDirectory: true)
+        let root = entry.isWineRuntime ? runtimes.root : graphicsRoot
+        // A graphics pack has one top folder (e.g. dxvk-macOS-async-…/) holding x64/ and x32/.
+        let source = entry.isWineRuntime ? staging : try Self.packFolder(in: staging)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let target = root.appendingPathComponent(entry.id, isDirectory: true)
         try? fm.removeItem(at: target)
-        try fm.moveItem(at: staging, to: target)
+        try fm.moveItem(at: source, to: target)
+        try? fm.removeItem(at: staging)
         guard isInstalled(entry) else {
-            throw VinumError.installFailed("\(entry.title) unpacked, but no Wine binary was found in \(target.path)")
+            let missing = entry.isWineRuntime ? "no Wine binary" : "no x64/ and x32/ DLLs"
+            throw VinumError.installFailed("\(entry.title) unpacked, but \(missing) was found in \(target.path)")
         }
     }
 
@@ -228,6 +267,17 @@ public struct RuntimeInstaller {
         try? fm.removeItem(at: unpacked)
     }
 
+    /// The folder inside an unpacked graphics pack that holds `x64/` and `x32/`.
+    static func packFolder(in unpacked: URL) throws -> URL {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: unpacked.appendingPathComponent("x64").path) { return unpacked }
+        guard let enumerator = fm.enumerator(at: unpacked, includingPropertiesForKeys: nil),
+              let x64 = (enumerator.allObjects as? [URL])?.first(where: { $0.lastPathComponent == "x64" }) else {
+            throw VinumError.installFailed("archive has no x64 folder")
+        }
+        return x64.deletingLastPathComponent()
+    }
+
     private static func runTar(archive: URL, into folder: URL) throws {
         let tar = Process()
         tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
@@ -242,72 +292,8 @@ public struct RuntimeInstaller {
         }
     }
 
-    /// SHA-256 of a file, read in chunks so a 200 MB archive is never held in memory at once.
+    /// SHA-256 of a file. Kept for callers of the old API; see `Download.sha256(ofFile:)`.
     public static func sha256(ofFile url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 4 << 20), !chunk.isEmpty {
-            hasher.update(data: chunk)
-        }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-}
-
-/// One file download with progress, built on a URLSession download task.
-private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let destination: URL
-    private let onProgress: (Double?) -> Void
-    private var continuation: CheckedContinuation<Void, Error>?
-    private var moveError: Error?
-    private var lastReported = -1.0
-
-    private init(destination: URL, onProgress: @escaping (Double?) -> Void) {
-        self.destination = destination
-        self.onProgress = onProgress
-    }
-
-    static func download(_ url: URL, to destination: URL, onProgress: @escaping (Double?) -> Void) async throws {
-        let delegate = Downloader(destination: destination, onProgress: onProgress)
-        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            delegate.continuation = continuation
-            session.downloadTask(with: url).resume()
-        }
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { onProgress(nil); return }
-        let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-        // Report about every 1%, not on every packet.
-        if fraction - lastReported >= 0.01 || fraction >= 1 {
-            lastReported = fraction
-            onProgress(fraction)
-        }
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // The temporary file is deleted when this method returns, so move it now.
-        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            moveError = VinumError.installFailed("download failed: HTTP \(http.statusCode)")
-            return
-        }
-        do {
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: location, to: destination)
-        } catch {
-            moveError = error
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error = error ?? moveError {
-            continuation?.resume(throwing: error)
-        } else {
-            continuation?.resume()
-        }
-        continuation = nil
+        try Download.sha256(ofFile: url)
     }
 }

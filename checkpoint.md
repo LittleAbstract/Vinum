@@ -133,6 +133,7 @@ samples/d3d11-clear/               D3D11 test program
   - **Run tracking:** `cmd.exe` runs with spaced arguments got the exact `args-json`. `vinum status` saw them live. The relaunched app showed **Running** for a run the CLI had started.
   - **Shortcut:** the Notepad++ shortcut (icon up to 512 px) launched Notepad++ through LaunchServices with Vinum closed.
   - **Finder open:** cold and warm, the sheet appears and a second file queues behind it. The extra Licenses window is fixed.
+  - **UI checks (clicked through):** Running is shown for a shortcut-started program and Stop all ends it; the New bottle sheet; a helper (Tahoma) installed from the Helpers section with its progress text; the Finder Open sheet with a different bottle picked, then Run.
   - **Helpers:** all four installed into a scratch bottle. Fonts landed in `C:\windows\Fonts` and in both registry keys. The VC++ DLLs are Microsoft 14.44 in system32 and syswow64. `mono-2.0` is present.
 - Runtime installers tested:
   - Wine Staging 11.21 was installed by hand earlier; its catalog entry hasn't been installed through the app yet.
@@ -151,7 +152,9 @@ samples/d3d11-clear/               D3D11 test program
 - **Notepad++ menu bar:** wraps into several rows and shows □ MDI buttons under Wine. This is cosmetic.
 - **Mouse capture:** games capture the mouse. Cmd-Tab releases it. This is app-specific and fine as is.
 - **Older logs:** logs from before 2026-11-29 have no pid; if they lack an exit line they show "Not finished".
-- **Notepad++ menu glyphs:** the □ items are likely Notepad++'s right-justified "＋ ▼ ✕" menu-bar shortcuts, which Wine's menu font lacks; Tahoma may not have them either. Notepad++ can hide them: Preferences > General > "Hide right shortcuts ＋ ▼ ✕ from the menu bar" (or `hideMenuRightShortcuts="yes"` in `%APPDATA%\Notepad++\config.xml`). Untested.
+- **Notepad++ menu bar:** with corefonts + Tahoma in the Apps bottle, the menu bar fits on one row. The □ boxes at its right end (Notepad++'s "＋ ▼ ✕" shortcuts) went away after the user clicked them, so they look like a Wine redraw glitch rather than missing glyphs. If they come back: Preferences > General > "Hide right shortcuts".
+- **Closing the window quits Vinum:** SwiftUI terminates the app when its last window closes (also true before 2026-11-29; `applicationShouldTerminateAfterLastWindowClosed` and disabling automatic termination did not change it). A download or helper install in progress stops with it. Runs keep going and are picked up again by run tracking.
+- **UI scripting notes:** Wine windows are not in the accessibility tree; find them with `CGWindowListCopyWindowInfo` by pid and capture with `screencapture -l <window id>`. When the terminal is full-screen, Vinum's window can open on another Space; File menu items cannot reach it, so quit and reopen.
 - **Wine windows across Spaces:** when the user's terminal is full-screen in another Space, Wine windows shrink while they are off-screen.
 - **DXVK 1.10.3:** the repack has no `dxgi.dll`/`d3d9.dll`. Upstream DXVK 2+ needs geometry shaders, which MoltenVK lacks.
 - **D3DMetal:** 32-bit games crash on GPTK Wine 7.7 (`alloc_pages_vprot`). Use WineD3D or DXMT instead.
@@ -163,6 +166,5 @@ samples/d3d11-clear/               D3D11 test program
 Ideas 1-6 from the previous list are done (see "Added 2026-11-29"). Remaining:
 
 1. **Distribution:** the pipeline is ready (`VINUM_BUNDLE_ID`, `VINUM_SIGN_IDENTITY`, `scripts/notarize.sh`). Still needed: a real bundle id and a Developer ID certificate (Apple Developer Program), plus `notarytool store-credentials`. Existing shortcuts keep their old ids and recorded CLI path; re-create them after switching ids.
-2. **Notepad++ glitch:** check whether the fonts helped; if not, try `hideMenuRightShortcuts`.
-3. **Helpers UI test:** the Helpers section renders; installing through the app UI (rather than the CLI) has not been clicked through.
-4. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.
+2. **Keep running with no window:** so a closed window doesn't stop downloads and installs (e.g. an AppKit window controller instead of SwiftUI's lifecycle, or warn before closing during an install).
+3. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.

@@ -33,6 +33,9 @@ struct VinumApp: App {
             CommandGroup(after: .appInfo) {
                 LicensesCommand()
             }
+            // No File > New Window: with two main windows, both showed the shared sheets
+            // (e.g. the Finder Open sheet).
+            CommandGroup(replacing: .newItem) {}
         }
         Settings {
             SettingsView()

@@ -4,6 +4,13 @@ Last updated: 2026-11-29. Project: `~/Projects/Vinum` (git; see `git log` for th
 
 Vinum is a Swift/SwiftUI front-end around Wine for running Windows programs (games and desktop apps) on Apple Silicon Macs. Each program lives in a *bottle* (a Wine prefix plus settings) that picks a Wine *runtime* and a *graphics backend*.
 
+## Where we left off (2026-11-29)
+
+- All work is committed; the working tree is clean. `swift build` has no warnings and `vinum selftest` passes.
+- `build/Vinum.app` is current and registered with LaunchServices. Vinum is not running.
+- **Open item: Vorssaint.** `com.example.vinum` was added to Vorssaint's saved Auto Quit exceptions (`defaults write com.vorssaint.utils autoQuitExceptions -array-add com.example.vinum`). It does not take effect until Vorssaint restarts: it keeps the list in memory, and an idle Vinum was still quit after closing its window. The user will quit and reopen Vorssaint. Vorssaint may write its old list back before then. The original list (Finder, Phone, Music) is backed up at `<scratchpad>/uicheck/vorssaint-autoQuitExceptions.backup.txt`; that scratch folder may be cleared on reboot.
+- Distribution is on hold at the user's request.
+
 ## Status at a glance
 
 - **Works:** the app, CLI, bottles, per-bottle runtimes, runtime downloads, four graphics backends, run logs and the log viewer, Settings with light/dark, and the Licenses page.
@@ -14,6 +21,9 @@ Vinum is a Swift/SwiftUI front-end around Wine for running Windows programs (gam
   - Finder "Open With > Vinum" for `.exe`/`.msi` asks which bottle to use. `.msi` runs through `msiexec /i`.
   - Programs show their real icons. "Create shortcut" makes `~/Applications/Vinum/<program>.app`.
   - Helpers: core fonts, Tahoma, Visual C++ 2015-2022 (14.44), Wine Mono 11.3.0.
+  - Shortcuts run with the app's Settings (log level, esync/msync).
+  - Bundle id, signing identity and notarization are build settings (`make-app.sh`, `notarize.sh`).
+  - One main window that never quits Vinum when closed. Any quit asks first while a download, helper install or bottle setup runs.
 - **Games confirmed by the user on screen:**
   - Vagante (32-bit, WineD3D).
   - House of the Dying Sun (32-bit Unity 5.4):
@@ -21,7 +31,7 @@ Vinum is a Swift/SwiftUI front-end around Wine for running Windows programs (gam
     - DXMT on Direct3D 11: "runs nice".
 - **Desktop apps:**
   - Notepad++ 8.9.9.1 and 7-Zip 26.06 install silently and run in the `Apps` bottle.
-  - Notepad++ has a cosmetic Wine glitch: its menu bar wraps, and its MDI buttons show as □.
+  - The Apps bottle has the corefonts and Tahoma helpers. Notepad++'s menu bar now fits on one row (see Known issues).
 - **D3D11 test sample:** renders on DXVK (blue clear confirmed by the user) and on D3DMetal.
 
 ## Environment
@@ -151,11 +161,10 @@ samples/d3d11-clear/               D3D11 test program
 
 ## Known issues
 
-- **Notepad++ menu bar:** wraps into several rows and shows □ MDI buttons under Wine. This is cosmetic.
 - **Mouse capture:** games capture the mouse. Cmd-Tab releases it. This is app-specific and fine as is.
 - **Older logs:** logs from before 2026-11-29 have no pid; if they lack an exit line they show "Not finished".
 - **Notepad++ menu bar:** with corefonts + Tahoma in the Apps bottle, the menu bar fits on one row. The □ boxes at its right end (Notepad++'s "＋ ▼ ✕" shortcuts) went away after the user clicked them, so they look like a Wine redraw glitch rather than missing glyphs. If they come back: Preferences > General > "Hide right shortcuts".
-- **Vorssaint Auto Quit:** the user's Vorssaint utility (`com.vorssaint.utils`) sends a `quit` Apple Event to apps whose last window closed. That, not Vinum, was why closing the window quit Vinum. Add Vinum (`com.example.vinum`) to Vorssaint's Auto Quit exceptions to keep it running. Vinum itself never quits on window close, and asks before any quit (Vorssaint, Cmd-Q, logout) that would stop a download, helper install or bottle setup.
+- **Vorssaint Auto Quit:** the user's Vorssaint utility (`com.vorssaint.utils`) sends a `quit` Apple Event to apps whose last window closed. That, not Vinum, was why closing the window quit Vinum. Vinum is in Vorssaint's saved exceptions, pending a Vorssaint restart (see "Where we left off"). If the Bundle id changes, update the exception too. Vinum itself never quits on window close, and asks before any quit (Vorssaint, Cmd-Q, logout) that would stop a download, helper install or bottle setup.
 - **UI scripting notes:** Wine windows are not in the accessibility tree; find them with `CGWindowListCopyWindowInfo` by pid and capture with `screencapture -l <window id>`. When the terminal is full-screen, Vinum's window can open on another Space; File menu items cannot reach it, so quit and reopen.
 - **Wine windows across Spaces:** when the user's terminal is full-screen in another Space, Wine windows shrink while they are off-screen.
 - **DXVK 1.10.3:** the repack has no `dxgi.dll`/`d3d9.dll`. Upstream DXVK 2+ needs geometry shaders, which MoltenVK lacks.
@@ -165,7 +174,8 @@ samples/d3d11-clear/               D3D11 test program
 
 ## Next steps (ideas)
 
-Ideas 1-6 from the previous list are done (see "Added 2026-11-29"). Remaining:
+Ideas 1-6 from the previous list are done, as are shortcut Settings and the window lifecycle (see "Added 2026-11-29"). Remaining:
 
-1. **Distribution:** the pipeline is ready (`VINUM_BUNDLE_ID`, `VINUM_SIGN_IDENTITY`, `scripts/notarize.sh`). Still needed: a real bundle id and a Developer ID certificate (Apple Developer Program), plus `notarytool store-credentials`. Existing shortcuts keep their old ids and recorded CLI path; re-create them after switching ids.
-2. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.
+1. **Finish the Vorssaint exception:** after the user restarts Vorssaint, check `defaults read com.vorssaint.utils autoQuitExceptions` still lists `com.example.vinum` (re-add it if not, and restart again). Then test: open Vinum, close its window with nothing running, and confirm Vinum keeps running. Do not quit Vorssaint without asking; the permission check blocks it.
+2. **Distribution (on hold):** the pipeline is ready (`VINUM_BUNDLE_ID`, `VINUM_SIGN_IDENTITY`, `scripts/notarize.sh`). Still needed: a real bundle id and a Developer ID certificate (Apple Developer Program), plus `notarytool store-credentials`. Existing shortcuts keep their old ids and recorded CLI path; re-create them after switching ids.
+3. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.

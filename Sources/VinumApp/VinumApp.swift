@@ -4,6 +4,7 @@ import VinumCore
 @MainActor
 @main
 struct VinumApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
     @StateObject private var settings = AppSettings()
 
@@ -17,8 +18,12 @@ struct VinumApp: App {
                 .onAppear {
                     settings.applyAppearance()
                     model.settings = settings
+                    // Files opened from Finder before the window existed are handled now.
+                    OpenQueue.shared.attach { [model] files in model.requestOpen(files) }
                 }
         }
+        // Finder open events go to AppDelegate, never to a new window.
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(after: .appInfo) {
                 LicensesCommand()
@@ -34,5 +39,7 @@ struct VinumApp: App {
                 .preferredColorScheme(settings.colorScheme)
         }
         .defaultSize(width: 640, height: 680)
+        // Without this, SwiftUI opens the Licenses window for Finder open events.
+        .handlesExternalEvents(matching: [])
     }
 }

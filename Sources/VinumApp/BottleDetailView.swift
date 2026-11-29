@@ -108,7 +108,7 @@ struct BottleDetailView: View {
             }
             ForEach(programs) { program in
                 HStack(spacing: 10) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: program.exe.path))
+                    Image(nsImage: model.icon(forProgram: program.exe))
                         .resizable()
                         .frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {
@@ -132,6 +132,11 @@ struct BottleDetailView: View {
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([program.exe])
                     }
+                    Divider()
+                    Button("Create shortcut") {
+                        model.createShortcut(for: program, in: bottle)
+                    }
+                    .help("Make an app in ~/Applications/Vinum that starts this program in this bottle")
                 }
             }
         }

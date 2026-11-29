@@ -181,6 +181,64 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Files opened from Finder
+
+    /// A file from Finder waiting for the user to pick a bottle.
+    struct OpenRequest: Identifiable {
+        let id = UUID()
+        let file: URL
+        /// Why the preselected bottle was chosen, shown under the picker.
+        let note: String?
+    }
+
+    @Published var openRequest: OpenRequest?
+    /// The bottle chosen in the Open sheet.
+    @Published var openBottleID: Bottle.ID?
+    private var openBacklog: [URL] = []
+
+    /// Queues files from Finder and asks about the first one.
+    func requestOpen(_ files: [URL]) {
+        openBacklog += files
+        showNextOpen()
+    }
+
+    private func showNextOpen() {
+        guard openRequest == nil, !openBacklog.isEmpty else { return }
+        let file = openBacklog.removeFirst()
+        if let last = lastBottle(thatRan: file) {
+            openBottleID = last.id
+            openRequest = OpenRequest(file: file, note: "\(last.name) ran this file before.")
+        } else {
+            openBottleID = selectedID ?? bottles.first?.id
+            openRequest = OpenRequest(file: file, note: nil)
+        }
+    }
+
+    /// The bottle that ran this exact file most recently, from the bottles' run logs.
+    func lastBottle(thatRan file: URL) -> Bottle? {
+        let path = file.standardizedFileURL.path
+        var best: (bottle: Bottle, date: Date)?
+        for bottle in bottles {
+            guard let program = RecentProgram.list(for: bottle, limit: 50)
+                    .first(where: { $0.exe.standardizedFileURL.path == path }) else { continue }
+            if best == nil || program.lastRun > best!.date { best = (bottle, program.lastRun) }
+        }
+        return best?.bottle
+    }
+
+    func confirmOpen() {
+        guard let request = openRequest, let bottle = bottles.first(where: { $0.id == openBottleID }) else { return }
+        openRequest = nil
+        selectedID = bottle.id
+        run(executable: request.file, in: bottle)
+        showNextOpen()
+    }
+
+    func cancelOpen() {
+        openRequest = nil
+        showNextOpen()
+    }
+
     // MARK: Log viewer
 
     /// Which bottle's logs the log viewer sheet shows, and which run to open on.

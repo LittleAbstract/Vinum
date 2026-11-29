@@ -8,10 +8,13 @@ APP_DIR="build/Vinum.app"
 CONTENTS="$APP_DIR/Contents"
 
 swift build -c release --product VinumApp
+swift build -c release --product vinum
 
 rm -rf "$APP_DIR"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Helpers"
 cp ".build/release/VinumApp" "$CONTENTS/MacOS/Vinum"
+# The CLI, which program shortcuts (~/Applications/Vinum/*.app) run.
+cp ".build/release/vinum" "$CONTENTS/Helpers/vinum"
 
 # App icon: Resources/AppIcon-1024.png (drawn by scripts/make-icon.swift) -> AppIcon.icns
 ICONSET="build/AppIcon.iconset"

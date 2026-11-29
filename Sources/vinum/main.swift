@@ -1,10 +1,7 @@
 import Foundation
 import VinumCore
 
-// Usage:
-//   vinum doctor
-//   vinum bottle create <name>
-//   vinum run <bottle> <path/to/file.exe>
+// The vinum command-line tool. Run it without arguments for the usage text.
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -118,6 +115,48 @@ do {
         let process = try WineLauncher(wineBinary: wine).run(exe: exe, arguments: Array(args.dropFirst(3)), in: bottle)
         process.waitUntilExit()
         exit(process.terminationStatus)
+
+    case "launch" where args.count >= 2:
+        // vinum launch <shortcut.json>: what a program shortcut runs. A shortcut has no terminal,
+        // so problems are shown in an alert as well as on stderr.
+        func alert(_ message: String) -> Never {
+            let script = "display alert \"Vinum could not start this shortcut\" message \"\(message.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\""
+            let osascript = Process()
+            osascript.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            osascript.arguments = ["-e", script]
+            try? osascript.run()
+            osascript.waitUntilExit()
+            fail(message)
+        }
+        let spec: ShortcutSpec
+        let bottle: Bottle
+        let wine: URL
+        do {
+            spec = try ShortcutSpec.load(from: URL(fileURLWithPath: args[1]))
+            bottle = try store.load(named: spec.bottle)
+            wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle)
+        } catch {
+            alert("\(error)")
+        }
+        let exe = URL(fileURLWithPath: spec.exe)
+        guard FileManager.default.fileExists(atPath: exe.path) else {
+            alert("The program \(exe.path) no longer exists.")
+        }
+        let process = try WineLauncher(wineBinary: wine).run(exe: exe, arguments: spec.arguments, in: bottle)
+        process.waitUntilExit()
+        exit(process.terminationStatus)
+
+    case "shortcut" where args.count >= 3:
+        // vinum shortcut <bottle> <exe> [args...]: makes ~/Applications/Vinum/<program>.app.
+        let bottle = try store.load(named: args[1])
+        let exe = URL(fileURLWithPath: args[2]).standardizedFileURL
+        guard FileManager.default.fileExists(atPath: exe.path) else { fail("no such file: \(exe.path)") }
+        let cli = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath()
+        let app = try ShortcutMaker.create(
+            name: ShortcutMaker.name(for: exe),
+            spec: ShortcutSpec(bottle: bottle.name, exe: exe.path, arguments: Array(args.dropFirst(3))),
+            cli: cli, fallbackIcon: nil)
+        print("Created \(app.path)")
 
     case "backend" where args.count >= 3:
         // vinum backend <bottle> <dxvk|d3dmetal|wined3d> [--dxvk <dir>] [--d3dmetal <dir>]
@@ -308,6 +347,36 @@ do {
         check("live runs lists only the running one", RunLog.live(in: made).map(\.program) == ["live"])
         check("probe: no wineserver for a fresh prefix", !WineServerProbe.isRunning(prefix: made.prefixPath))
 
+        // Program shortcuts, made in a temp folder with a stand-in CLI.
+        check("shortcut name strips .exe", ShortcutMaker.name(for: URL(fileURLWithPath: "/x/notepad++.exe")) == "notepad++")
+        check("shortcut name has no slashes or colons", ShortcutMaker.name(for: URL(fileURLWithPath: "/x/a:b.exe")) == "a-b")
+        let shortcuts = tmp.appendingPathComponent("Shortcuts", isDirectory: true)
+        let spec = ShortcutSpec(bottle: "games", exe: "/g/My Game.exe", arguments: ["-windowed", "two words"])
+        let stub = try ShortcutMaker.create(name: "My Game", spec: spec, cli: URL(fileURLWithPath: "/opt/it's/vinum"),
+                                            fallbackIcon: nil, in: shortcuts)
+        let stubInfo = NSDictionary(contentsOf: stub.appendingPathComponent("Contents/Info.plist"))
+        check("shortcut Info.plist runs the launch script", stubInfo?["CFBundleExecutable"] as? String == "launch")
+        check("shortcut is a background app", stubInfo?["LSUIElement"] as? Bool == true)
+        check("shortcut spec round-trips exact arguments",
+              (try? ShortcutSpec.load(from: stub.appendingPathComponent("Contents/Resources/shortcut.json"))) == spec)
+        let stubScript = stub.appendingPathComponent("Contents/MacOS/launch")
+        check("shortcut launcher is executable", FileManager.default.isExecutableFile(atPath: stubScript.path))
+        check("shortcut launcher quotes the CLI path",
+              (try? String(contentsOf: stubScript, encoding: .utf8))?.contains("CLI='/opt/it'\\''s/vinum'") == true)
+        let again = try ShortcutMaker.create(name: "My Game", spec: spec, cli: URL(fileURLWithPath: "/v"),
+                                             fallbackIcon: nil, in: shortcuts)
+        check("re-making a shortcut replaces it", again == stub)
+        let foreign = shortcuts.appendingPathComponent("Other.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        let beside = try ShortcutMaker.create(name: "Other", spec: spec, cli: URL(fileURLWithPath: "/v"),
+                                              fallbackIcon: nil, in: shortcuts)
+        check("a non-Vinum app of the same name is kept", beside.lastPathComponent == "Other 2.app"
+              && FileManager.default.fileExists(atPath: foreign.path))
+
+        for (name, ok) in PEIcon.selfChecks() {
+            check("icon: \(name)", ok)
+        }
+
         print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)
 
@@ -316,8 +385,9 @@ do {
         usage: vinum doctor | selftest | runtimes | install-runtime <name>
                vinum bottle create <name> | bottle init <bottle>
                vinum runtime <bottle> <name|default>
-               vinum backend <bottle> <dxvk|wined3d|d3dMetal> [--dxvk DIR]
-               vinum run <bottle> <exe> [args...] | logs <bottle> [lines]
+               vinum backend <bottle> <wined3d|dxvk|d3dMetal|dxmt> [--dxvk DIR]
+               vinum run <bottle> <exe|msi> [args...] | logs <bottle> [lines] | status [bottle]
+               vinum shortcut <bottle> <exe> [args...] | launch <shortcut.json>
         """)
     }
 } catch {

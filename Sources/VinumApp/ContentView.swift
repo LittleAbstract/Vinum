@@ -69,6 +69,9 @@ struct ContentView: View {
         .sheet(item: $model.logViewer) { request in
             LogViewerSheet(bottle: request.bottle, selecting: request.logID)
         }
+        .sheet(item: $model.openRequest) { request in
+            OpenWithSheet(request: request)
+        }
     }
 }
 

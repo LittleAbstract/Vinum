@@ -65,7 +65,9 @@ public struct WineLauncher {
     ) throws -> Process {
         // Pass the exe straight to wine, not through `start /unix`: `start` puts console programs in
         // their own console, so their stdout never reaches the pipe we read.
-        let process = makeProcess(for: bottle, arguments: [exe.path] + arguments)
+        // An .msi is not a program: Wine's msiexec installs it.
+        let command = exe.pathExtension.lowercased() == "msi" ? ["msiexec", "/i", exe.path] : [exe.path]
+        let process = makeProcess(for: bottle, arguments: command + arguments)
         // Games load assets by relative path (gfx/..., data/...), so start in the exe's own folder.
         process.currentDirectoryURL = exe.deletingLastPathComponent()
 

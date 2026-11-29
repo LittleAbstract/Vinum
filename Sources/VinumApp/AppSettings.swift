@@ -34,13 +34,7 @@ final class AppSettings: ObservableObject {
             case .verbose: return "Wine also logs warnings and unimplemented features. Logs get large, so use this when chasing a problem."
             }
         }
-        var wineDebug: String {
-            switch self {
-            case .quiet: return "-all"
-            case .errors: return "err+all,fixme-all"
-            case .verbose: return "err+all,warn+all,fixme+all"
-            }
-        }
+        var wineDebug: String { LaunchSettings.wineDebug(forLogLevel: rawValue) }
     }
 
     static let windowsVersions: [(id: String, name: String)] = [
@@ -53,8 +47,8 @@ final class AppSettings: ObservableObject {
         static let backend = "vinum.defaultBackend"
         static let runtime = "vinum.defaultRuntime"
         static let windows = "vinum.defaultWindowsVersion"
-        static let logLevel = "vinum.logLevel"
-        static let sync = "vinum.syncEnabled"
+        static let logLevel = LaunchSettings.logLevelKey
+        static let sync = LaunchSettings.syncKey
     }
 
     @Published var appearance: Appearance {
@@ -91,14 +85,10 @@ final class AppSettings: ObservableObject {
         applyAppearance()
     }
 
-    /// Environment passed to every Wine launch (`WineLauncher.extraEnvironment`).
+    /// Environment passed to every Wine launch (`WineLauncher.extraEnvironment`). Program
+    /// shortcuts read the same Settings through `LaunchSettings`, so they run alike.
     var launchEnvironment: [String: String] {
-        var env = ["WINEDEBUG": logLevel.wineDebug]
-        if !syncEnabled {
-            env["WINEESYNC"] = "0"
-            env["WINEMSYNC"] = "0"
-        }
-        return env
+        LaunchSettings.environment(logLevel: logLevel.rawValue, syncEnabled: syncEnabled)
     }
 
     var colorScheme: ColorScheme? {

@@ -46,6 +46,9 @@ do {
         } catch {
             print("Wine:          \(error)")
         }
+        print("App id:        \(AppIdentity.appBundleID)")
+        let settingsEnv = LaunchSettings.environment(from: AppIdentity.appDefaults)
+        print("Settings env:  \(settingsEnv.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
 
     case "bottle" where args.count >= 3 && args[1] == "create":
         let bottle = try store.create(name: args[2])
@@ -142,7 +145,10 @@ do {
         guard FileManager.default.fileExists(atPath: exe.path) else {
             alert("The program \(exe.path) no longer exists.")
         }
-        let process = try WineLauncher(wineBinary: wine).run(exe: exe, arguments: spec.arguments, in: bottle)
+        // Same Settings as the app (log level, esync/msync), read from the app's preferences.
+        var launcher = WineLauncher(wineBinary: wine)
+        launcher.extraEnvironment = LaunchSettings.environment(from: AppIdentity.appDefaults)
+        let process = try launcher.run(exe: exe, arguments: spec.arguments, in: bottle)
         process.waitUntilExit()
         exit(process.terminationStatus)
 
@@ -429,6 +435,23 @@ do {
         check("with Wine Mono, mscoree is enabled", launcher.environment(for: mono)["WINEDLLOVERRIDES"]?.hasPrefix("mshtml=") == true)
         let legacyHelpers = try? JSONDecoder().decode(Bottle.self, from: Data(legacy.utf8))
         check("legacy vinum.json decodes with no helpers", legacyHelpers?.installedHelpers == nil)
+
+        // Shortcuts run with the app's Settings, read through LaunchSettings.
+        check("log levels map to WINEDEBUG", LaunchSettings.wineDebug(forLogLevel: "quiet") == "-all"
+              && LaunchSettings.wineDebug(forLogLevel: "verbose").contains("warn+all")
+              && LaunchSettings.wineDebug(forLogLevel: nil) == "err+all,fixme-all")
+        let suite = "vinum-selftest-\(UUID().uuidString)"
+        if let prefs = UserDefaults(suiteName: suite) {
+            check("no saved Settings: errors only, sync on", LaunchSettings.environment(from: prefs) == ["WINEDEBUG": "err+all,fixme-all"])
+            prefs.set("quiet", forKey: LaunchSettings.logLevelKey)
+            prefs.set(false, forKey: LaunchSettings.syncKey)
+            let env = LaunchSettings.environment(from: prefs)
+            check("saved Settings: quiet, sync off", env["WINEDEBUG"] == "-all" && env["WINEESYNC"] == "0" && env["WINEMSYNC"] == "0")
+            prefs.removePersistentDomain(forName: suite)
+        }
+        check("a swift-build CLI uses the placeholder app id", AppIdentity.appBundleID == AppIdentity.placeholderBundleID)
+        check("shortcut ids follow the app id",
+              (stubInfo?["CFBundleIdentifier"] as? String)?.hasPrefix("\(AppIdentity.appBundleID).shortcut.") == true)
 
         for (name, ok) in PEIcon.selfChecks() {
             check("icon: \(name)", ok)

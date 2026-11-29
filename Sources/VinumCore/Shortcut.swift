@@ -68,11 +68,11 @@ public enum ShortcutMaker {
         }
 
         let script = stagingContents.appendingPathComponent("MacOS/launch")
-        try launcherScript(cli: cli).write(to: script, atomically: true, encoding: .utf8)
+        try launcherScript(cli: cli, appBundleID: AppIdentity.appBundleID).write(to: script, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
 
         let id = sha256Hex(Data("\(spec.bottle)|\(spec.exe)".utf8)).prefix(12)
-        try infoPlist(name: name, bundleID: "com.example.vinum.shortcut.\(id)")
+        try infoPlist(name: name, bundleID: "\(AppIdentity.appBundleID).shortcut.\(id)")
             .write(to: stagingContents.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
 
         try? fm.removeItem(at: app)
@@ -95,14 +95,14 @@ public enum ShortcutMaker {
 
     /// The stub's executable. It prefers the CLI recorded at creation and falls back to the one
     /// inside Vinum.app wherever LaunchServices finds it, so moving Vinum.app keeps shortcuts working.
-    static func launcherScript(cli: URL) -> String {
+    static func launcherScript(cli: URL, appBundleID: String) -> String {
         """
         #!/bin/sh
         # Vinum program shortcut. Starts the program described in ../Resources/shortcut.json.
         HERE="$(cd "$(dirname "$0")/.." && pwd)"
         CLI=\(shellQuoted(cli.path))
         if [ ! -x "$CLI" ]; then
-            APP="$(/usr/bin/osascript -e 'POSIX path of (path to application id "com.example.vinum")' 2>/dev/null)"
+            APP="$(/usr/bin/osascript -e 'POSIX path of (path to application id "\(appBundleID)")' 2>/dev/null)"
             CLI="${APP%/}/Contents/Helpers/vinum"
         fi
         if [ ! -x "$CLI" ]; then

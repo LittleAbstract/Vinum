@@ -119,7 +119,8 @@ samples/d3d11-clear/               D3D11 test program
 - **Launch:** programs run as `wine <exe> [args]` (an `.msi` as `wine msiexec /i <msi>`) from the exe's own folder. Each run writes `logs/<yyyyMMdd-HHmmss>-<exe>.log` with a `RunLogHeader` (bottle, backend, runtime, exe, `args` space-joined for old readers, exact `args-json`, `pid`, `pidstart`) and an `exited with status N` line at the end. The header is written after the process starts; output waits on a suspended queue so it always follows the header.
 - **Run tracking:** a run is live when its log has no exit line and its pid is alive with the same start time (guards against pid reuse). A dead pid with no exit line is "ended, status unknown"; older logs without a pid are "unknown". The app polls every 2 s off the main thread. `WineServerProbe` detects a prefix's wineserver from the write lock it holds on `/tmp/.wine-<uid>/server-<dev hex>-<inode hex>/lock`, without starting Wine ("Wine active").
 - **Finder open:** `AppDelegate.application(_:open:)` queues files in `OpenQueue` until the model is ready (cold launch). Both scenes use `.handlesExternalEvents(matching: [])`, or SwiftUI opens a window (it picked the Licenses window) for each event.
-- **Shortcuts:** a stub app is a shell script that `exec`s `Vinum.app/Contents/Helpers/vinum launch Resources/shortcut.json` (falls back to finding Vinum.app by bundle id). `LSUIElement`, so no Dock bounce. Bundle id `com.example.vinum.shortcut.<hash>`. The CLI path does not apply the app's Settings env (log level, sync).
+- **Shortcuts:** a stub app is a shell script that `exec`s `Vinum.app/Contents/Helpers/vinum launch Resources/shortcut.json` (falls back to finding Vinum.app by bundle id). `LSUIElement`, so no Dock bounce. Bundle id `<app id>.shortcut.<hash>`. `vinum launch` applies the app's Settings (log level, esync/msync) via `LaunchSettings`, read from the app's preferences domain.
+- **Identity:** `AppIdentity.appBundleID` is the app's id; the bundled CLI reads it from the enclosing `Info.plist`, a `swift build` CLI uses the placeholder. `vinum doctor` prints the id and the Settings env. After an id change, the app copies `vinum.*` preferences from `com.example.vinum` once (`vinum.migratedFromPlaceholder`).
 - **Helpers:** every file is pinned (URL + SHA-256). Fonts: `/usr/bin/tar` extracts the CAB `.exe`s, files are lowercased into `C:\windows\Fonts` and registered with one `regedit /S` import. Visual C++: the installer skips Wine's builtin msvcp140 etc. (they report a newer version), so the DLLs are copied out of the Burn bundle's payload CAB (`<dll>.dll_amd64` / `_x86`) and set to `native,builtin`, as winetricks does. Wine Mono: `msiexec /i … /qn`; such bottles drop `mscoree` from the default override.
 - **Downloads:** every download is checked against the SHA-256 of its GitHub release before it is used. Runtimes are unpacked aside and moved into `Runtimes/` in one step.
 - **Toolchain constraint:** the Command Line Tools lack the SwiftUI macro plugin, so the code uses no `@State` or `@AppStorage`. State lives in `ObservableObject`s with `@Published`.
@@ -155,14 +156,13 @@ samples/d3d11-clear/               D3D11 test program
 - **DXVK 1.10.3:** the repack has no `dxgi.dll`/`d3d9.dll`. Upstream DXVK 2+ needs geometry shaders, which MoltenVK lacks.
 - **D3DMetal:** 32-bit games crash on GPTK Wine 7.7 (`alloc_pages_vprot`). Use WineD3D or DXMT instead.
 - **Editor noise:** SourceKit reports stale "cannot find …" errors in the editor. Ignore them; `swift build` is the source of truth.
-- **Placeholder identity:** git author is "Vinum Developer", and the bundle ID is `com.example.vinum`.
+- **Placeholder identity:** git author is "Vinum Developer", and the bundle ID defaults to `com.example.vinum` (set `VINUM_BUNDLE_ID` in `make-app.sh`). This Mac has no code-signing identity, so builds are ad-hoc signed.
 
 ## Next steps (ideas)
 
 Ideas 1-6 from the previous list are done (see "Added 2026-11-29"). Remaining:
 
-1. **Distribution:** a real bundle ID, signing and notarization if Vinum is shared. Shortcut stubs use `com.example.vinum.shortcut.*` and find Vinum by `com.example.vinum`, so update both.
-2. **Shortcut settings:** have `vinum launch` apply the app's Settings env (log level, esync/msync), which it does not today.
-3. **Notepad++ glitch:** check whether the fonts helped; if not, try `hideMenuRightShortcuts`.
-4. **Helpers UI test:** the Helpers section renders; installing through the app UI (rather than the CLI) has not been clicked through.
-5. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.
+1. **Distribution:** the pipeline is ready (`VINUM_BUNDLE_ID`, `VINUM_SIGN_IDENTITY`, `scripts/notarize.sh`). Still needed: a real bundle id and a Developer ID certificate (Apple Developer Program), plus `notarytool store-credentials`. Existing shortcuts keep their old ids and recorded CLI path; re-create them after switching ids.
+2. **Notepad++ glitch:** check whether the fonts helped; if not, try `hideMenuRightShortcuts`.
+3. **Helpers UI test:** the Helpers section renders; installing through the app UI (rather than the CLI) has not been clicked through.
+4. **Newer VC++:** `aka.ms/vs/18` now serves 14.52; 14.44 is pinned because it is the tested 2015-2022 line.

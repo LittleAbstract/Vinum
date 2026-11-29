@@ -8,6 +8,11 @@ struct VinumApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var settings = AppSettings()
 
+    init() {
+        // Before the model and settings read UserDefaults: carries settings over a bundle id change.
+        AppIdentity.migratePreferencesIfNeeded()
+    }
+
     var body: some Scene {
         WindowGroup("Vinum") {
             ContentView()

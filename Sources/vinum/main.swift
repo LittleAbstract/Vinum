@@ -160,6 +160,17 @@ do {
             print("The Wine runtime changed; update the prefix with: vinum bottle init \"\(bottle.name)\"")
         }
 
+    case "status":
+        // vinum status [bottle]: which runs are going, per bottle (works for app and CLI runs).
+        let bottles = args.count >= 2 ? [try store.load(named: args[1])] : try store.list()
+        for bottle in bottles {
+            let live = RunLog.live(in: bottle)
+            let server = WineServerProbe.isRunning(prefix: bottle.prefixPath)
+            let summary = live.isEmpty ? (server ? "Wine active (no Vinum run)" : "idle")
+                                       : "running: \(live.map(\.program).joined(separator: ", "))"
+            print("\(bottle.name): \(summary)")
+        }
+
     case "logs" where args.count >= 2:
         // vinum logs <bottle> [lines]: shows the newest run log, last N lines (default 60).
         let bottle = try store.load(named: args[1])
@@ -264,6 +275,38 @@ do {
         check("old header: args split on spaces", RunLogHeader.arguments(from: oldFields) == ["/S", "/D=C:\\x"])
         check("old header: no pid", RunLogHeader.process(from: oldFields) == nil)
         check("old header: empty args gives none", RunLogHeader.arguments(from: ["args": ""]) == [])
+
+        // Run tracking: a log's state comes from its exit line, else from its recorded pid.
+        let me = ProcessInfo.processInfo.processIdentifier
+        let myStart = ProcessCheck.startTime(of: me)
+        check("own start time is readable", myStart != nil)
+        check("own pid with its start time is alive", ProcessCheck.isAlive(pid: me, start: myStart))
+        check("own pid with a different start time is not (pid reuse)",
+              !ProcessCheck.isAlive(pid: me, start: (myStart ?? 0) - 60))
+        let finished = Process()
+        finished.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try finished.run()
+        finished.waitUntilExit()
+        check("a finished process is not alive", !ProcessCheck.isAlive(pid: finished.processIdentifier, start: nil))
+        let logDir = WineLauncher.logsFolder(for: made)
+        try FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
+        var fakeLogCount = 0
+        func fakeLog(_ name: String, pid: Int32?, start: Double?, exitLine: Bool) throws -> RunLog {
+            var text = RunLogHeader(bottle: "games", backend: "dxvk", runtime: "/r/wine", exe: "/g/\(name).exe",
+                                    arguments: [], pid: pid, pidStart: start).text + "output\n"
+            if exitLine { text += "\nexited with status 3 at \(Date())\n" }
+            fakeLogCount += 1
+            let url = logDir.appendingPathComponent("20261129-12000\(fakeLogCount)-\(name).log")
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return RunLog(url: url, program: name, started: Date())
+        }
+        check("log with exit line: exited", try fakeLog("done", pid: me, start: myStart, exitLine: true).state() == .exited(3))
+        check("log with live pid: running", try fakeLog("live", pid: me, start: myStart, exitLine: false).state() == .running)
+        check("log with dead pid: ended, status unknown",
+              try fakeLog("gone", pid: finished.processIdentifier, start: nil, exitLine: false).state() == .endedUnknown)
+        check("log without pid: unknown", try fakeLog("older", pid: nil, start: nil, exitLine: false).state() == .unknown)
+        check("live runs lists only the running one", RunLog.live(in: made).map(\.program) == ["live"])
+        check("probe: no wineserver for a fresh prefix", !WineServerProbe.isRunning(prefix: made.prefixPath))
 
         print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
         exit(failures == 0 ? 0 : 1)

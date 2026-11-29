@@ -10,8 +10,8 @@ final class LogViewerModel: ObservableObject {
         didSet { if selectedID != oldValue { loadText() } }
     }
     @Published private(set) var text = ""
-    /// Exit status per log path. A missing entry means the run has not finished.
-    @Published private(set) var statuses: [RunLog.ID: Int32] = [:]
+    /// Run state per log path: running, exited, or ended without an exit line.
+    @Published private(set) var states: [RunLog.ID: RunState] = [:]
 
     let bottle: Bottle
 
@@ -27,11 +27,11 @@ final class LogViewerModel: ObservableObject {
     /// Re-reads the log list, statuses and the selected text (used for live updates).
     func reload() {
         logs = RunLog.list(for: bottle)
-        var found: [RunLog.ID: Int32] = [:]
+        var found: [RunLog.ID: RunState] = [:]
         for log in logs {
-            if let status = log.exitStatus() { found[log.id] = status }
+            found[log.id] = log.state()
         }
-        statuses = found
+        if found != states { states = found }
         if selectedID == nil { selectedID = logs.first?.id }
         loadText()
     }
@@ -112,7 +112,7 @@ struct LogViewerSheet: View {
             HStack(spacing: 6) {
                 Text(log.started.formatted(date: .abbreviated, time: .shortened))
                     .foregroundStyle(.secondary)
-                statusBadge(viewer.statuses[log.id])
+                statusBadge(viewer.states[log.id] ?? .unknown)
             }
             .font(.caption)
         }
@@ -120,17 +120,25 @@ struct LogViewerSheet: View {
     }
 
     @ViewBuilder
-    private func statusBadge(_ status: Int32?) -> some View {
-        switch status {
-        case nil:
-            Text("Running or not finished")
+    private func statusBadge(_ state: RunState) -> some View {
+        switch state {
+        case .running:
+            Text("Running")
                 .foregroundStyle(.blue)
-        case 0?:
+        case .exited(0):
             Text("Exited normally")
                 .foregroundStyle(.green)
-        case let code?:
+        case .exited(let code):
             Text("Exited with code \(code)")
                 .foregroundStyle(.red)
+        case .endedUnknown:
+            Text("Ended, status unknown")
+                .foregroundStyle(.orange)
+                .help("The program stopped while no Vinum was watching it (for example, Vinum quit or was killed).")
+        case .unknown:
+            Text("Not finished")
+                .foregroundStyle(.secondary)
+                .help("An older log without run tracking. It may have ended while Vinum was not running.")
         }
     }
 }

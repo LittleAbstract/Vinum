@@ -76,26 +76,46 @@ public struct WineLauncher {
         let logURL = logs.appendingPathComponent("\(formatter.string(from: Date()))-\(exe.deletingPathExtension().lastPathComponent).log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let logFile = try FileHandle(forWritingTo: logURL)
-        let header = RunLogHeader(bottle: bottle.name, backend: bottle.backend.rawValue,
-                                  runtime: wineBinary.path, exe: exe.path, arguments: arguments)
-        logFile.write(Data(header.text.utf8))
 
+        // The header records the pid, which exists only once the process runs. Output and the
+        // exit line go through a serial queue that stays suspended until the header is written,
+        // so nothing can land in the log before it.
+        let writes = DispatchQueue(label: "vinum.runlog")
+        writes.suspend()
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
-            logFile.write(data)
-            onOutput(String(decoding: data, as: UTF8.self))
+            writes.async {
+                logFile.write(data)
+                onOutput(String(decoding: data, as: UTF8.self))
+            }
         }
         process.terminationHandler = { finished in
             pipe.fileHandleForReading.readabilityHandler = nil
-            logFile.write(Data("\nexited with status \(finished.terminationStatus) at \(Date())\n".utf8))
-            try? logFile.close()
-            onExit(finished.terminationStatus)
+            // Not drained to EOF: a Wine child that inherited the pipe could keep it open forever.
+            writes.async {
+                logFile.write(Data("\nexited with status \(finished.terminationStatus) at \(Date())\n".utf8))
+                try? logFile.close()
+                onExit(finished.terminationStatus)
+            }
         }
-        try process.run()
+        do {
+            try process.run()
+        } catch {
+            writes.resume()
+            try? logFile.close()
+            try? FileManager.default.removeItem(at: logURL)
+            throw error
+        }
+        let pid = process.processIdentifier
+        let header = RunLogHeader(bottle: bottle.name, backend: bottle.backend.rawValue,
+                                  runtime: wineBinary.path, exe: exe.path, arguments: arguments,
+                                  pid: pid, pidStart: ProcessCheck.startTime(of: pid))
+        logFile.write(Data(header.text.utf8))
+        writes.resume()
         return process
     }
 

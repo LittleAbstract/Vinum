@@ -135,6 +135,12 @@ public struct RunLog: Identifiable, Equatable, Sendable {
     public let program: String
     public let started: Date
 
+    public init(url: URL, program: String, started: Date) {
+        self.url = url
+        self.program = program
+        self.started = started
+    }
+
     /// The bottle's run logs, newest first.
     public static func list(for bottle: Bottle) -> [RunLog] {
         let folder = WineLauncher.logsFolder(for: bottle)

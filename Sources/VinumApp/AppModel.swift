@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
         if let name = saved {
             selectedID = bottles.first { $0.name == name }?.id
         }
+        startRunPolling()
     }
 
     var selectedBottle: Bottle? {
@@ -198,13 +199,62 @@ final class AppModel: ObservableObject {
 
     // MARK: Running programs
 
-    /// Programs Vinum started that are still running, per bottle.
+    /// Programs this app session started that are still running, per bottle. Gives instant
+    /// feedback; `liveRuns` catches up on the next poll.
     @Published private(set) var runningCounts: [Bottle.ID: Int] = [:]
+    /// Runs still going according to their logs' pid and start time, per bottle. This also sees
+    /// runs started from the CLI or before the app was relaunched.
+    @Published private(set) var liveRuns: [Bottle.ID: [RunLog]] = [:]
+    /// Bottles whose wineserver is up without a live Vinum run (e.g. Wine started by hand, or
+    /// the few seconds the server lingers after the last program exits).
+    @Published private(set) var wineActive: Set<Bottle.ID> = []
     /// Bumped when a run starts or ends, so views re-read the recent-programs list.
     @Published private(set) var logsVersion = 0
 
     func isRunning(_ bottle: Bottle) -> Bool {
-        (runningCounts[bottle.id] ?? 0) > 0
+        (runningCounts[bottle.id] ?? 0) > 0 || !(liveRuns[bottle.id] ?? []).isEmpty
+    }
+
+    func isWineActive(_ bottle: Bottle) -> Bool {
+        wineActive.contains(bottle.id)
+    }
+
+    private var pollTimer: Timer?
+    private var isPolling = false
+
+    /// Re-checks run state every 2 seconds, off the main thread.
+    private func startRunPolling() {
+        pollRuns()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollRuns() }
+        }
+    }
+
+    private func pollRuns() {
+        guard !isPolling else { return }
+        isPolling = true
+        let bottles = self.bottles
+        Task {
+            let (live, active) = await Task.detached { () -> ([Bottle.ID: [RunLog]], Set<Bottle.ID>) in
+                var live: [Bottle.ID: [RunLog]] = [:]
+                var active = Set<Bottle.ID>()
+                for bottle in bottles {
+                    let runs = RunLog.live(in: bottle)
+                    if !runs.isEmpty {
+                        live[bottle.id] = runs
+                    } else if WineServerProbe.isRunning(prefix: bottle.prefixPath) {
+                        active.insert(bottle.id)
+                    }
+                }
+                return (live, active)
+            }.value
+            if live != liveRuns {
+                liveRuns = live
+                logsVersion += 1
+            }
+            if active != wineActive { wineActive = active }
+            isPolling = false
+        }
     }
 
     private func processExited(in id: Bottle.ID) {

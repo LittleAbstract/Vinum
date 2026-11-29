@@ -74,6 +74,15 @@ struct BottleDetailView: View {
                     .font(.callout)
                     .foregroundStyle(Palette.glass)
                     .imageScale(.small)
+            } else if model.isWineActive(bottle) {
+                Button("Stop all") {
+                    model.stop(bottle)
+                }
+                .help("Wine is running in this bottle, but not a program Vinum started. Quit it all.")
+                Label("Wine active", systemImage: "circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .imageScale(.small)
             } else if isSettingUp {
                 ProgressView()
                     .controlSize(.small)

@@ -24,7 +24,9 @@ public struct WineLauncher {
         // Skip the Wine Mono and Gecko install prompts, which block first-run prefix setup,
         // and load the backend's native D3D DLLs (DXVK or D3DMetal) instead of Wine's builtins.
         let backendOverride = GraphicsBackendInstaller.dllOverrides(for: bottle.backend)
-        let overrides = ["mscoree,mshtml="] + (backendOverride.isEmpty ? [] : [backendOverride])
+        // With the Wine Mono helper installed, .NET (mscoree) stays on; only Gecko is skipped.
+        let hasMono = bottle.installedHelpers?.contains(HelperCatalog.wineMonoID) == true
+        let overrides = [hasMono ? "mshtml=" : "mscoree,mshtml="] + (backendOverride.isEmpty ? [] : [backendOverride])
         env["WINEDLLOVERRIDES"] = (bottle.env["WINEDLLOVERRIDES"] ?? overrides.joined(separator: ";"))
         for (key, value) in extraEnvironment {
             env[key] = value
@@ -140,10 +142,19 @@ public struct WineLauncher {
 
     /// Stops all Wine processes for a bottle (`wineserver -k`).
     public func shutdown(_ bottle: Bottle) throws {
+        try runServer(["-k"], for: bottle)
+    }
+
+    /// Waits until every Wine process of the bottle has exited and the registry is saved (`wineserver -w`).
+    public func waitForServer(_ bottle: Bottle) throws {
+        try runServer(["-w"], for: bottle)
+    }
+
+    private func runServer(_ arguments: [String], for bottle: Bottle) throws {
         let wineserver = wineBinary.deletingLastPathComponent().appendingPathComponent("wineserver")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/arch")
-        process.arguments = ["-x86_64", wineserver.path, "-k"]
+        process.arguments = ["-x86_64", wineserver.path] + arguments
         process.environment = environment(for: bottle)
         try process.run()
         process.waitUntilExit()

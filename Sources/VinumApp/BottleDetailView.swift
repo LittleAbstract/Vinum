@@ -7,7 +7,9 @@ struct BottleDetailView: View {
     @EnvironmentObject private var model: AppModel
     let bottle: Bottle
 
-    private var isSettingUp: Bool { model.initializingBottleID == bottle.id }
+    private var isSettingUp: Bool {
+        model.initializingBottleID == bottle.id || model.helperProgress?.bottleID == bottle.id
+    }
     private var isRunning: Bool { model.isRunning(bottle) }
 
     var body: some View {
@@ -26,6 +28,7 @@ struct BottleDetailView: View {
             Form {
                 recentSection
                 settingsSection
+                helpersSection
                 filesSection
             }
             .formStyle(.grouped)
@@ -191,6 +194,60 @@ struct BottleDetailView: View {
                 }
             }
             LabeledContent("Windows version", value: windowsVersionName)
+        }
+    }
+
+    /// Winetricks-style components to install into this bottle's prefix.
+    private var helpersSection: some View {
+        Section {
+            ForEach(HelperCatalog.entries) { entry in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.title)
+                        Text(entry.summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let status = helperStatus(entry) {
+                            Text(status)
+                                .font(.caption)
+                                .monospacedDigit()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if bottle.installedHelpers?.contains(entry.id) == true {
+                        Label("Installed", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else if model.helperProgress?.bottleID == bottle.id, model.helperProgress?.helperID == entry.id {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Button("Install (\(max(entry.size / 1_000_000, 1)) MB)") {
+                            model.installHelper(entry, in: bottle)
+                        }
+                        .disabled(model.helperProgress != nil || isSettingUp || isRunning)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Helpers")
+        } footer: {
+            Text("Downloaded when you install them (the same sources winetricks uses), checked against pinned checksums, and installed into this bottle only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func helperStatus(_ entry: HelperCatalogEntry) -> String? {
+        guard let progress = model.helperProgress, progress.bottleID == bottle.id, progress.helperID == entry.id else {
+            return nil
+        }
+        switch progress.stage {
+        case .downloading(_, let fraction?): return "Downloading… \(Int(fraction * 100))%"
+        case .downloading: return "Downloading…"
+        case .verifying: return "Verifying checksum…"
+        case .installing: return "Installing… this can take a minute."
         }
     }
 

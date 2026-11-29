@@ -181,6 +181,50 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Helpers
+
+    /// The helper being installed, and how far it is. nil when idle (one install at a time).
+    struct HelperProgress {
+        let bottleID: Bottle.ID
+        let helperID: String
+        var stage: HelperInstaller.Stage
+    }
+
+    @Published private(set) var helperProgress: HelperProgress?
+
+    /// Downloads, verifies and installs a helper into the bottle in the background, then records it.
+    func installHelper(_ entry: HelperCatalogEntry, in bottle: Bottle) {
+        guard helperProgress == nil else { return }
+        guard rosettaInstalled else {
+            errorMessage = "Rosetta 2 is not installed, so Windows installers cannot run. Install it first."
+            return
+        }
+        let wine: URL
+        do {
+            wine = try runtime.wineBinary(for: bottle)
+        } catch {
+            errorMessage = Self.message(for: error)
+            return
+        }
+        helperProgress = HelperProgress(bottleID: bottle.id, helperID: entry.id, stage: .downloading(entry.id, fraction: nil))
+        let installer = HelperInstaller(launcher: launcher(wine))
+        Task {
+            do {
+                try await installer.install(entry, into: bottle) { stage in
+                    Task { @MainActor in self.helperProgress?.stage = stage }
+                }
+                // Re-read the bottle: its settings may have changed while the helper installed.
+                var fresh = (try? store.load(named: bottle.name)) ?? bottle
+                fresh.installedHelpers = Array(Set((fresh.installedHelpers ?? []) + [entry.id])).sorted()
+                try store.save(fresh)
+                reloadBottles()
+            } catch {
+                errorMessage = "Installing \(entry.title) into \"\(bottle.name)\" failed: \(Self.message(for: error))"
+            }
+            helperProgress = nil
+        }
+    }
+
     // MARK: Files opened from Finder
 
     /// A file from Finder waiting for the user to pick a bottle.

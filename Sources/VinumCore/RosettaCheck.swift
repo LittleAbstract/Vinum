@@ -50,10 +50,12 @@ public enum VinumError: Error, CustomStringConvertible {
     case runtimeMissing(String)
     case bottleNotFound(String)
     case installFailed(String)
+    case helperFailed(String)
 
     public var description: String {
         switch self {
         case .installFailed(let m): return "Runtime install failed: \(m)"
+        case .helperFailed(let m): return "Helper install failed: \(m)"
         case .processFailed(let m): return "Process failed: \(m)"
         case .runtimeMissing(let m): return "Wine runtime missing: \(m)"
         case .bottleNotFound(let m): return "Bottle not found: \(m)"

@@ -160,7 +160,7 @@ do {
 
     case "backend" where args.count >= 3:
         // vinum backend <bottle> <dxvk|d3dmetal|wined3d> [--dxvk <dir>] [--d3dmetal <dir>]
-        var bottle = try store.load(named: args[1])
+        let bottle = try store.load(named: args[1])
         guard let backend = Bottle.Backend.allCases.first(where: { $0.rawValue.lowercased() == args[2].lowercased() }) else {
             fail("unknown backend \(args[2]); use one of: \(Bottle.Backend.allCases.map(\.rawValue).joined(separator: ", "))")
         }
@@ -209,6 +209,47 @@ do {
                                        : "running: \(live.map(\.program).joined(separator: ", "))"
             print("\(bottle.name): \(summary)")
         }
+
+    case "helpers":
+        // vinum helpers [bottle]: the helper catalog, with what a bottle already has.
+        let installed = args.count >= 2 ? Set(try store.load(named: args[1]).installedHelpers ?? []) : []
+        for entry in HelperCatalog.entries {
+            let mark = installed.contains(entry.id) ? "  (installed)" : ""
+            print("\(entry.id)  \(entry.title), \(max(entry.size / 1_000_000, 1)) MB\(mark)")
+        }
+
+    case "helper" where args.count >= 3:
+        // vinum helper <bottle> <id>: downloads, verifies and installs a helper into the bottle.
+        var bottle = try store.load(named: args[1])
+        guard let entry = HelperCatalog.entry(id: args[2]) else {
+            fail("unknown helper '\(args[2])'; available: \(HelperCatalog.entries.map(\.id).joined(separator: ", "))")
+        }
+        let wine = try RuntimeManager(root: RuntimeManager.defaultRoot).wineBinary(for: bottle)
+        let installer = HelperInstaller(launcher: WineLauncher(wineBinary: wine))
+        let target = bottle
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var failure: Error?
+        Task {
+            do {
+                try await installer.install(entry, into: target) { stage in
+                    switch stage {
+                    case .downloading(let id, let fraction):
+                        print("\rDownloading \(id)\(fraction.map { " \(Int($0 * 100))%" } ?? "")", terminator: "")
+                        fflush(stdout)
+                    case .verifying(let id): print("\nVerifying \(id)")
+                    case .installing(let id): print("Installing \(id) into '\(target.name)'")
+                    }
+                }
+            } catch {
+                failure = error
+            }
+            done.signal()
+        }
+        done.wait()
+        if let failure { throw failure }
+        bottle.installedHelpers = Array(Set((bottle.installedHelpers ?? []) + [entry.id])).sorted()
+        try store.save(bottle)
+        print("Installed \(entry.id).")
 
     case "logs" where args.count >= 2:
         // vinum logs <bottle> [lines]: shows the newest run log, last N lines (default 60).
@@ -372,6 +413,22 @@ do {
                                               fallbackIcon: nil, in: shortcuts)
         check("a non-Vinum app of the same name is kept", beside.lastPathComponent == "Other 2.app"
               && FileManager.default.fileExists(atPath: foreign.path))
+
+        // Helpers: catalog sanity and the pieces that do not need Wine.
+        let helperIDs = HelperCatalog.entries.map(\.id)
+        check("helper ids are unique", Set(helperIDs).count == helperIDs.count)
+        check("helper downloads are pinned https files", HelperCatalog.entries.allSatisfy { entry in
+            !entry.files.isEmpty && entry.files.allSatisfy {
+                $0.url.scheme == "https" && $0.sha256.count == 64 && $0.sha256.allSatisfy(\.isHexDigit) && $0.size > 0
+            }
+        })
+        var mono = made
+        check("without Wine Mono, mscoree stays disabled",
+              launcher.environment(for: mono)["WINEDLLOVERRIDES"]?.hasPrefix("mscoree,mshtml=") == true)
+        mono.installedHelpers = [HelperCatalog.wineMonoID]
+        check("with Wine Mono, mscoree is enabled", launcher.environment(for: mono)["WINEDLLOVERRIDES"]?.hasPrefix("mshtml=") == true)
+        let legacyHelpers = try? JSONDecoder().decode(Bottle.self, from: Data(legacy.utf8))
+        check("legacy vinum.json decodes with no helpers", legacyHelpers?.installedHelpers == nil)
 
         for (name, ok) in PEIcon.selfChecks() {
             check("icon: \(name)", ok)

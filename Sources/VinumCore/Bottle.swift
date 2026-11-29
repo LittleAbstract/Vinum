@@ -19,6 +19,9 @@ public struct Bottle: Codable, Equatable, Identifiable {
     /// D3DMetal uses GPTK, everything else the default runtime. Optional, so older vinum.json
     /// files without this key still decode.
     public var runtime: String?
+    /// Helper ids installed into the prefix (fonts, Visual C++, Wine Mono…). Optional, so older
+    /// vinum.json files without this key still decode.
+    public var installedHelpers: [String]?
 
     public init(
         id: UUID = UUID(),

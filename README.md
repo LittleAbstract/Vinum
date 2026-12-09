@@ -2,6 +2,10 @@
 
 Vinum runs Windows programs, games as well as desktop apps, on Apple Silicon Macs. It is a native SwiftUI app and command-line tool built around [Wine](https://www.winehq.org).
 
+![Vinum's main window, listing five bottles with their graphics backends and Wine runtimes](docs/screenshots/main-window.png)
+
+![Notepad++, a Windows app, running in its own Mac window through Vinum](docs/screenshots/notepad-plus-plus.png)
+
 Each program lives in a **bottle**: a Wine prefix with its own settings. A bottle picks a Wine **runtime** and a **graphics backend**:
 
 | Backend | What it does |

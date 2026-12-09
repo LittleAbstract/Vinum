@@ -5,3 +5,4 @@ build/
 *.o
 *.dxvk-cache
 logs/
+.DS_Store

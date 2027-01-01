@@ -41,6 +41,10 @@ do {
     case "doctor":
         print("Apple Silicon: \(RosettaCheck.isAppleSilicon)")
         print("Rosetta 2:     \(RosettaCheck.isInstalled() ? "installed" : "MISSING (run: softwareupdate --install-rosetta)")")
+        print("macOS:         \(RosettaCheck.macOSMajorVersion)")
+        if let notice = RosettaCheck.phaseOutNotice {
+            print("Warning:       \(notice)")
+        }
         do {
             print("Wine:          \(try RuntimeManager(root: RuntimeManager.defaultRoot).activeWineBinary().path)")
         } catch {

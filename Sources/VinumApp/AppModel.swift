@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var rosettaInstalled = true
     @Published private(set) var isInstallingRosetta = false
+    @Published private(set) var rosettaPhaseOutNotice: String?
+    @Published var rosettaPhaseOutDismissed = false
     @Published private(set) var wineBinary: URL?
     @Published private(set) var initializingBottleID: Bottle.ID?
 
@@ -44,6 +46,7 @@ final class AppModel: ObservableObject {
     /// Re-checks Rosetta, the Wine runtime and the bottle list.
     func refresh() {
         rosettaInstalled = RosettaCheck.isInstalled()
+        rosettaPhaseOutNotice = RosettaCheck.phaseOutNotice
         _ = resolveWine()
         reloadBottles()
     }
@@ -161,7 +164,7 @@ final class AppModel: ObservableObject {
     /// Runs a Windows executable in the bottle. Shows an error instead of crashing when Wine or Rosetta is missing.
     func run(executable: URL, arguments: [String] = [], in bottle: Bottle) {
         guard rosettaInstalled else {
-            errorMessage = "Rosetta 2 is not installed, so Windows apps cannot run. Install it first."
+            errorMessage = "Windows apps can't run because Rosetta 2 isn't available on this Mac."
             return
         }
         do {
@@ -196,7 +199,7 @@ final class AppModel: ObservableObject {
     func installHelper(_ entry: HelperCatalogEntry, in bottle: Bottle) {
         guard helperProgress == nil else { return }
         guard rosettaInstalled else {
-            errorMessage = "Rosetta 2 is not installed, so Windows installers cannot run. Install it first."
+            errorMessage = "Windows installers can't run because Rosetta 2 isn't available on this Mac."
             return
         }
         let wine: URL

@@ -2,6 +2,12 @@
 
 Vinum runs Windows programs, games as well as desktop apps, on Apple Silicon Macs. It is a native SwiftUI app and command-line tool built around [Wine](https://www.winehq.org).
 
+## Download
+
+**[Download Vinum for Mac (.dmg)](https://github.com/LittleAbstract/Vinum/releases/latest)**: free, for Apple Silicon Macs on macOS 13 or later.
+
+Open the .dmg and drag Vinum into Applications. This build isn't notarized by Apple yet, so the first time you open it macOS says it can't verify the app. Click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**. You only need to do this once.
+
 ![Vinum's main window, listing five bottles with their graphics backends and Wine runtimes](docs/screenshots/main-window.png)
 
 ![Notepad++, a Windows app, running in its own Mac window through Vinum](docs/screenshots/notepad-plus-plus.png)

@@ -35,6 +35,8 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     if !model.rosettaInstalled {
                         RosettaBanner()
+                    } else if let notice = model.rosettaPhaseOutNotice, !model.rosettaPhaseOutDismissed {
+                        RosettaPhaseOutBanner(message: notice)
                     }
                     if let message = model.errorMessage {
                         ErrorBanner(message: message)
@@ -151,6 +153,24 @@ private struct RosettaBanner: View {
         }
         .padding(10)
         .background(Color.yellow.opacity(0.25))
+    }
+}
+
+/// Warns that Apple is phasing out Rosetta, which every Wine runtime depends on. Dismissable for the session.
+private struct RosettaPhaseOutBanner: View {
+    @EnvironmentObject private var model: AppModel
+    let message: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill")
+            Text(message)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Link("Details", destination: URL(string: "https://developer.apple.com/news/?id=w5ngl9k2")!)
+            Button("Dismiss") { model.rosettaPhaseOutDismissed = true }
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.2))
     }
 }
 
